@@ -1,0 +1,11 @@
+.env
+.idea/
+.vs/
+.vscode/
+**/bin/
+**/obj/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+*.user
+*.suo

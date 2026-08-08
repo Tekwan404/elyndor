@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Elyndor.Domain/Elyndor.Domain.csproj" />
+    <Project Path="src/Elyndor.Application/Elyndor.Application.csproj" />
+    <Project Path="src/Elyndor.Infrastructure/Elyndor.Infrastructure.csproj" />
+    <Project Path="src/Elyndor.Api/Elyndor.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Elyndor.Domain.Tests/Elyndor.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
