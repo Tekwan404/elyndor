@@ -6,12 +6,13 @@ import AdminScreen from './components/AdminScreen.vue'
 import ClassSelection from './components/ClassSelection.vue'
 import HeroScreen from './components/HeroScreen.vue'
 import InventoryScreen from './components/InventoryScreen.vue'
+import LocationScreen from './components/LocationScreen.vue'
 import WorldScreen from './components/WorldScreen.vue'
 import CityScreen from './components/CityScreen.vue'
 import { createRequestId } from './requestId'
 import type { AdminState, Character, CharacterClass, CharacterSpecialization, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill, TalentTree } from './types'
 
-type Screen = 'world' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
+type Screen = 'world' | 'location' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
 const screen = ref<Screen>('world')
 const character = ref<Character | null>(null)
 const locations = ref<Location[]>([])
@@ -80,7 +81,7 @@ async function travel(location: Location) {
     character.value = await api.travel(location.id); encounter.value = null; await refreshWorld()
     if (location.type === 'City') {
       shopItems.value = await api.shop(); recoveryQuote.value = await api.recoveryQuote(); screen.value = 'city'
-    }
+    } else screen.value = 'location'
   })
   await nextTick(); window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
 }
@@ -99,6 +100,29 @@ async function act(action: CombatAction) {
 async function useSkill(skillId: string) {
   if (!encounter.value) return
   await perform(async () => { applyCombatResult(await api.useSkill(encounter.value!.id, skillId)); await refreshAfterCombat() })
+}
+
+async function flee() {
+  if (!encounter.value || pending.value) return
+  if (!window.confirm('Вы точно хотите сбежать? Награда будет потеряна.')) return
+  await perform(async () => {
+    await api.flee(encounter.value!.id)
+    encounter.value = null
+    combatEvents.value = []
+    combatMessage.value = 'Вы покинули сражение. Награда потеряна.'
+    const [hero, world, dungeonList, quote] = await Promise.all([api.character(), api.locations(), api.dungeons(), api.recoveryQuote()])
+    character.value = hero
+    locations.value = world
+    dungeons.value = dungeonList
+    recoveryQuote.value = quote
+    if (currentLocation.value?.type === 'CombatZone') screen.value = 'location'
+    else {
+      shopItems.value = await api.shop()
+      screen.value = 'city'
+    }
+  })
+  await nextTick()
+  window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
 }
 
 function applyCombatResult(result: CombatResult) {
@@ -187,6 +211,7 @@ function goToNextGoal() {
   const index = tutorialSteps.value.findIndex(x => !x.done)
   if (index === 5) void openScreen('inventory')
   else if (index === 4) void openScreen('dungeons')
+  else if ((index === 2 || index === 3) && currentLocation.value?.type === 'CombatZone') void openScreen('location')
   else void openScreen('world')
 }
 onMounted(loadAll)
@@ -195,14 +220,9 @@ onMounted(loadAll)
 <template>
   <div class="game-shell">
     <header class="topbar">
-      <div><span class="eyebrow">Хроники мира</span><h1>Elyndor</h1></div>
+      <h1>Elyndor</h1>
       <div v-if="character" class="currencies"><span>◆ {{ character.gold }}</span><span>Ур. {{ character.level }}</span></div>
     </header>
-    <div v-if="character" class="status-strip">
-      <span>{{ currentLocation?.name }}</span><div class="mini-health"><i :style="{ width: character.currentHealth / character.stats.maxHealth * 100 + '%' }"></i></div><span>{{ character.currentHealth }} ОЗ</span>
-    </div>
-    <div v-if="character" class="xp-strip"><span>Опыт</span><div class="progress"><i :style="{ width: character.experience / character.experienceToNextLevel * 100 + '%' }"></i></div><span>{{ character.experience }} / {{ character.experienceToNextLevel }} · осталось {{ character.experienceToNextLevel - character.experience }}</span></div>
-
     <main>
       <div v-if="loading" class="state-message"><div class="loading-rune">✦</div>Врата Элиндора открываются…</div>
       <div v-else-if="error && !character" class="state-message error">{{ error }}<button @click="loadAll">Повторить</button></div>
@@ -213,10 +233,12 @@ onMounted(loadAll)
           <summary><span><small>Что делать дальше?</small><b>{{ nextGoal?.label }}</b></span><button @click.prevent="goToNextGoal">Показать</button></summary>
           <ol><li v-for="step in tutorialSteps" :key="step.label" :class="{ done: step.done }"><i>{{ step.done ? '✓' : '·' }}</i>{{ step.label }}</li></ol>
         </details>
-        <WorldScreen v-if="screen === 'world'" :character="character" :locations="locations" :encounter="encounter?.dungeonRunId ? null : encounter" :pending="pending" :message="combatMessage" :events="combatEvents" :recovery-quote="recoveryQuote"
-          @travel="travel" @enter-city="openScreen('city')" @recover="recover" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
+        <WorldScreen v-if="screen === 'world'" :locations="locations" :pending="pending"
+          @travel="travel" @enter-city="openScreen('city')" @enter-location="openScreen('location')" />
+        <LocationScreen v-else-if="screen === 'location' && currentLocation?.type === 'CombatZone'" :character="character" :location="currentLocation" :encounter="encounter?.dungeonRunId ? null : encounter" :pending="pending" :message="combatMessage" :events="combatEvents" :recovery-quote="recoveryQuote"
+          @back="openScreen('world')" @recover="recover" @flee="flee" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
         <DungeonScreen v-else-if="screen === 'dungeons'" :dungeons="dungeons" :encounter="encounter" :pending="pending" :message="combatMessage" :events="combatEvents"
-          @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
+          @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @flee="flee" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
         <InventoryScreen v-else-if="screen === 'inventory'" :items="items" :pending="pending" :highlight-id="highlightedItemId" @equip="equip" @unequip="unequip" @sell="sell" @sell-common="sellCommon" />
         <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" :talents="talents" :pending="pending" @learn-talent="learnTalent" @select-specialization="selectSpecialization" @reset-talents="resetTalents" />
         <AdminScreen v-else-if="screen === 'admin' && adminState" :state="adminState" :pending="pending"
@@ -228,7 +250,7 @@ onMounted(loadAll)
     <ClassSelection v-if="character && !character.isClassSelected" :classes="classes" :pending="pending" @select="selectClass" />
 
     <nav :class="{ 'with-admin': adminAvailable }">
-      <button :class="{ active: screen === 'world' }" @click="openScreen('world')"><b>⌁</b>Мир</button>
+      <button :class="{ active: screen === 'world' || screen === 'location' }" @click="openScreen('world')"><b>⌁</b>Мир</button>
       <button :class="{ active: screen === 'dungeons' }" @click="openScreen('dungeons')"><b>⌂</b>Подземелья</button>
       <button :class="{ active: screen === 'inventory' }" @click="openScreen('inventory')"><b>◇</b>Инвентарь</button>
       <button :class="{ active: screen === 'character' }" @click="openScreen('character')"><b>♙</b>Герой</button>

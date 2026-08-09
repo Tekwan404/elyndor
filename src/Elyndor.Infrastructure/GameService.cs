@@ -335,6 +335,33 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             BuildCombatEvents(skill.Name, skill.IncomingDamagePercent < 100, missed, result, previousLevel, encounter));
     }
 
+    public async Task<EncounterDto> FleeAsync(Guid userId, Guid encounterId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var encounter = await LoadCombatEncounterAsync(userId, encounterId, ct);
+        var completedAt = DateTime.UtcNow;
+
+        encounter.Status = EncounterStatus.Lost;
+        encounter.CompletedAt = completedAt;
+        if (encounter.DungeonRun is not null)
+        {
+            encounter.DungeonRun.Status = DungeonRunStatus.Failed;
+            encounter.DungeonRun.CompletedAt = completedAt;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new GameConflictException("Состояние сражения уже изменено другим запросом.");
+        }
+
+        return await MapEncounterAsync(encounter, null, ct);
+    }
+
     public async Task<IReadOnlyList<ItemDto>> GetInventoryAsync(Guid userId, CancellationToken ct)
     {
         var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)

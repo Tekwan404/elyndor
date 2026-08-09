@@ -38,6 +38,7 @@ export const api = {
   boss: () => request<Encounter>('/api/combat/boss', { method: 'POST' }),
   act: (id: string, action: CombatAction) => request<CombatResult>(`/api/combat/encounters/${id}/actions/${action}`, { method: 'POST' }),
   useSkill: (id: string, skillId: string) => request<CombatResult>(`/api/combat/encounters/${id}/skills/${skillId}`, { method: 'POST' }),
+  flee: (id: string) => request<Encounter>(`/api/combat/encounters/${id}/flee`, { method: 'POST' }),
   inventory: () => request<Item[]>('/api/inventory/'),
   equip: (id: string) => request<Character>(`/api/inventory/${id}/equip`, { method: 'POST' }),
   unequip: (id: string) => request<Character>(`/api/inventory/${id}/unequip`, { method: 'POST' }),

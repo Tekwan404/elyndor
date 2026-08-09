@@ -46,6 +46,8 @@ public static class Endpoints
             game.ActAsync(user.UserId, encounterId, action, ct));
         combat.MapPost("/encounters/{encounterId:guid}/skills/{skillId}", (Guid encounterId, string skillId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.UseSkillAsync(user.UserId, encounterId, skillId, ct));
+        combat.MapPost("/encounters/{encounterId:guid}/flee", (Guid encounterId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.FleeAsync(user.UserId, encounterId, ct));
 
         var inventory = api.MapGroup("/inventory").RequireRateLimiting(RateLimitPolicies.Economy);
         inventory.MapGet("/", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>

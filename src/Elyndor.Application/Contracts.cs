@@ -92,6 +92,7 @@ public interface IGameService
     Task<EncounterDto> StartBossAsync(Guid userId, CancellationToken cancellationToken);
     Task<CombatActionResultDto> ActAsync(Guid userId, Guid encounterId, CombatAction action, CancellationToken cancellationToken);
     Task<CombatActionResultDto> UseSkillAsync(Guid userId, Guid encounterId, string skillId, CancellationToken cancellationToken);
+    Task<EncounterDto> FleeAsync(Guid userId, Guid encounterId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ItemDto>> GetInventoryAsync(Guid userId, CancellationToken cancellationToken);
     Task<CharacterDto> EquipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
     Task<CharacterDto> UnequipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
