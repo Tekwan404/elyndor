@@ -85,6 +85,42 @@ public sealed class GameServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sell_IsAtomicAndSameRequestCannotRewardTwice()
+    {
+        var character = await db.Characters.Include(x => x.Items).SingleAsync(CancellationToken);
+        var item = TestGame.CreateItem(character.Id, "rusty-sword", 4);
+        item.Armor = 2;
+        db.ItemInstances.Add(item);
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        var request = new SellItemsRequest(Guid.NewGuid(), [item.Id]);
+
+        var first = await game.SellItemsAsync(userId, request, false, CancellationToken);
+        var retry = await game.SellItemsAsync(userId, request, false, CancellationToken);
+
+        Assert.True(first.GoldChanged > 0);
+        Assert.Equal(first.Gold, retry.Gold);
+        Assert.True(retry.WasAlreadyProcessed);
+        Assert.Empty(await game.GetInventoryAsync(userId, CancellationToken));
+    }
+
+    [Fact]
+    public async Task Sell_RejectsEquippedItem()
+    {
+        var character = await db.Characters.Include(x => x.Items).SingleAsync(CancellationToken);
+        var item = TestGame.CreateItem(character.Id, "rusty-sword", 4);
+        item.IsEquipped = true;
+        db.ItemInstances.Add(item);
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+
+        await Assert.ThrowsAsync<GameRuleException>(() => game.SellItemsAsync(userId,
+            new SellItemsRequest(Guid.NewGuid(), [item.Id]), false, CancellationToken));
+
+        Assert.Single(await game.GetInventoryAsync(userId, CancellationToken));
+    }
+
+    [Fact]
     public async Task PowerStrike_CanMissAndMonsterStillRetaliates()
     {
         var character = await db.Characters.SingleAsync(CancellationToken);

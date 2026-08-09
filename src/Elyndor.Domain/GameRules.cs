@@ -9,6 +9,7 @@ public static class GameRules
     public const int EpicChanceBasisPoints = 100;
     public const int BasisPoints = 10_000;
     public const int BossUnlockVictories = 5;
+    public const int RecoveryGoldPerFiveHealth = 1;
 
     public static int CalculateDamage(int attackPower, int armor)
     {
@@ -21,6 +22,12 @@ public static class GameRules
     public static long ExperienceRequiredForNextLevel(int level) => 100L * level;
 
     public static int CalculateMaxHealth(CharacterStats stats, int level) => 20 + stats.Vitality * 5 + (level - 1) * 4;
+
+    public static int CalculateRecoveryCost(int currentHealth, int maxHealth) =>
+        currentHealth >= maxHealth ? 0 : Math.Max(1, (maxHealth - Math.Max(0, currentHealth) + 4) / 5 * RecoveryGoldPerFiveHealth);
+
+    public static int CalculateSellPrice(ItemRarity rarity, int attack, int armor, int health) =>
+        Math.Max(1, (attack * 2 + armor + health / 2) * (1 + (int)rarity));
 
     public static void ApplyExperience(Character character, int experience)
     {

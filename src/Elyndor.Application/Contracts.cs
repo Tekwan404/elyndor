@@ -15,7 +15,7 @@ public sealed record SelectClassRequest(CharacterClass Class);
 
 public sealed record SkillDto(
     string Id, CharacterClass Class, string Name, string Description, string Icon,
-    int UnlockLevel, bool IsUnlocked, int CooldownTurns, int RemainingCooldown);
+    int UnlockLevel, bool IsUnlocked, int CooldownTurns, int RemainingCooldown, string? LockedReason = null);
 
 public sealed record CharacterStatsDto(
     int Strength, int Dexterity, int Intelligence, int Vitality,
@@ -24,7 +24,7 @@ public sealed record CharacterStatsDto(
 public sealed record LocationDto(
     string Id, string Name, string Description, LocationType Type,
     int RecommendedLevelMin, int RecommendedLevelMax, bool IsCurrent, bool IsUnlocked,
-    int Victories, int BossUnlockVictories, string? BossName, bool BossDefeated);
+    int Victories, int BossUnlockVictories, string? BossName, bool BossDefeated, string? LockedReason = null);
 
 public sealed record EncounterDto(
     Guid Id, string MonsterName, string MonsterDescription, MonsterRank MonsterRank,
@@ -36,14 +36,23 @@ public sealed record CombatRewardDto(int Experience, int Gold, ItemDto? Item);
 
 public sealed record ItemDto(
     Guid Id, string Name, string Description, ItemRarity Rarity, EquipmentSlot Slot,
-    int AttackPower, int Armor, bool IsEquipped);
+    int AttackPower, int Armor, int Health, bool IsEquipped, int SellPrice,
+    int AttackDelta, int ArmorDelta, int HealthDelta);
 
 public sealed record CombatActionResultDto(
-    int DamageDealt, int DamageReceived, int HealingReceived, bool PowerStrikeMissed, EncounterDto Encounter);
+    int DamageDealt, int DamageReceived, int HealingReceived, bool PowerStrikeMissed,
+    EncounterDto Encounter, IReadOnlyList<CombatEventDto> Events);
+
+public sealed record CombatEventDto(CombatEventType Type, string Text, int? Value = null);
+
+public sealed record SellItemsRequest(Guid RequestId, IReadOnlyList<Guid>? ItemIds = null);
+public sealed record EconomyResultDto(long Gold, long GoldChanged, int ItemsAffected, bool WasAlreadyProcessed);
+public sealed record RecoveryQuoteDto(int MissingHealth, int Cost, bool CanAfford);
 
 public sealed record DungeonDto(
     string Id, string Name, string Description, int RecommendedLevel, bool IsUnlocked,
-    Guid? ActiveRunId, int CurrentStage, int TotalStages, DungeonRunStatus? Status);
+    Guid? ActiveRunId, int CurrentStage, int TotalStages, DungeonRunStatus? Status,
+    DungeonAvailability Availability, string? LockedReason);
 
 public interface IGameService
 {
@@ -54,12 +63,15 @@ public interface IGameService
     Task<IReadOnlyList<LocationDto>> GetWorldAsync(Guid userId, CancellationToken cancellationToken);
     Task<CharacterDto> TravelAsync(Guid userId, string locationId, CancellationToken cancellationToken);
     Task<CharacterDto> RecoverAsync(Guid userId, CancellationToken cancellationToken);
+    Task<RecoveryQuoteDto> GetRecoveryQuoteAsync(Guid userId, CancellationToken cancellationToken);
     Task<EncounterDto> StartHuntAsync(Guid userId, CancellationToken cancellationToken);
     Task<EncounterDto> StartBossAsync(Guid userId, CancellationToken cancellationToken);
     Task<CombatActionResultDto> ActAsync(Guid userId, Guid encounterId, CombatAction action, CancellationToken cancellationToken);
     Task<CombatActionResultDto> UseSkillAsync(Guid userId, Guid encounterId, string skillId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ItemDto>> GetInventoryAsync(Guid userId, CancellationToken cancellationToken);
     Task<CharacterDto> EquipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
+    Task<CharacterDto> UnequipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
+    Task<EconomyResultDto> SellItemsAsync(Guid userId, SellItemsRequest request, bool commonOnly, CancellationToken cancellationToken);
     Task<IReadOnlyList<DungeonDto>> GetDungeonsAsync(Guid userId, CancellationToken cancellationToken);
     Task<EncounterDto> StartDungeonAsync(Guid userId, string dungeonId, CancellationToken cancellationToken);
     Task<EncounterDto> ContinueDungeonAsync(Guid userId, Guid runId, CancellationToken cancellationToken);

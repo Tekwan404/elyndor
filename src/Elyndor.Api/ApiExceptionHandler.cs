@@ -16,12 +16,12 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problemDetails, I
             _ => StatusCodes.Status500InternalServerError
         };
         if (status == 500) logger.LogError(exception, "Unhandled API exception");
-        var detail = status == 500 ? "An unexpected error occurred." : exception.Message;
+        var detail = status == 500 ? "Произошла непредвиденная ошибка сервера." : exception.Message;
         context.Response.StatusCode = status;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
-            ProblemDetails = new ProblemDetails { Status = status, Title = "Request failed", Detail = detail }
+            ProblemDetails = new ProblemDetails { Status = status, Title = "Не удалось выполнить действие", Detail = detail }
         });
     }
 }

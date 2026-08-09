@@ -9,3 +9,5 @@ public enum ItemType { Sword, Staff, Bow, Helmet, Chest, Gloves, Pants, Boots, R
 public enum MonsterRank { Common, Elite, Boss, DungeonBoss }
 public enum CombatAction { BasicAttack, PowerStrike, Guard }
 public enum DungeonRunStatus { Active, Completed, Failed }
+public enum DungeonAvailability { Locked, Available, Active, Failed, Completed }
+public enum CombatEventType { Action, Damage, IncomingDamage, Miss, Healing, Effect, LevelUp, Reward, Loot, Victory, Defeat }

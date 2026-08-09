@@ -26,6 +26,7 @@ builder.Services.AddAuthentication("Elyndor")
             builder.Configuration.GetValue("Telegram:InitDataLifetimeMinutes", 10));
     });
 builder.Services.AddAuthorization();
+builder.Services.AddElyndorRateLimiting(builder.Configuration);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
@@ -38,6 +39,7 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", game = "Elyndor" }));

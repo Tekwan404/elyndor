@@ -139,6 +139,7 @@ public sealed class ItemTemplate
     public EquipmentSlot Slot { get; set; }
     public int BaseAttackPower { get; set; }
     public int BaseArmor { get; set; }
+    public int BaseHealth { get; set; }
     public List<ItemInstance> Instances { get; set; } = [];
     public List<LootEntry> LootEntries { get; set; } = [];
 }
@@ -153,7 +154,20 @@ public sealed class ItemInstance
     public ItemRarity Rarity { get; set; }
     public int AttackPower { get; set; }
     public int Armor { get; set; }
+    public int Health { get; set; }
     public bool IsEquipped { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public sealed class EconomyOperation
+{
+    public Guid Id { get; set; }
+    public Guid CharacterId { get; set; }
+    public Character Character { get; set; } = null!;
+    public Guid RequestId { get; set; }
+    public required string Type { get; set; }
+    public int ItemsAffected { get; set; }
+    public long GoldAmount { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

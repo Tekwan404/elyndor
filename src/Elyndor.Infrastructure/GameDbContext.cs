@@ -21,6 +21,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
     public DbSet<DungeonRun> DungeonRuns => Set<DungeonRun>();
     public DbSet<SkillTemplate> SkillTemplates => Set<SkillTemplate>();
     public DbSet<EncounterSkillCooldown> EncounterSkillCooldowns => Set<EncounterSkillCooldown>();
+    public DbSet<EconomyOperation> EconomyOperations => Set<EconomyOperation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -88,6 +89,12 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
         modelBuilder.Entity<ItemInstance>(entity =>
         {
             entity.HasIndex(x => new { x.CharacterId, x.IsEquipped });
+        });
+        modelBuilder.Entity<EconomyOperation>(entity =>
+        {
+            entity.Property(x => x.Type).HasMaxLength(32);
+            entity.HasIndex(x => new { x.CharacterId, x.RequestId }).IsUnique();
+            entity.HasOne(x => x.Character).WithMany().HasForeignKey(x => x.CharacterId);
         });
         modelBuilder.Entity<LootEntry>(entity =>
         {

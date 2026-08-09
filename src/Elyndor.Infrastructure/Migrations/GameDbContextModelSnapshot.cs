@@ -245,6 +245,40 @@ namespace Elyndor.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Elyndor.Domain.EconomyOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("GoldAmount")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ItemsAffected")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CharacterId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("EconomyOperations");
+                });
+
             modelBuilder.Entity("Elyndor.Domain.Encounter", b =>
                 {
                     b.Property<Guid>("Id")
@@ -351,6 +385,9 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("Health")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsEquipped")
                         .HasColumnType("boolean");
 
@@ -382,6 +419,9 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Property<int>("BaseAttackPower")
                         .HasColumnType("integer");
 
+                    b.Property<int>("BaseHealth")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text");
@@ -407,6 +447,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "rusty-sword",
                             BaseArmor = 0,
                             BaseAttackPower = 5,
+                            BaseHealth = 0,
                             Description = "Старая сталь всё ещё достаточно остра, чтобы начать легенду.",
                             Name = "Ржавый меч",
                             Slot = 0,
@@ -417,6 +458,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "eirwood-blade",
                             BaseArmor = 1,
                             BaseAttackPower = 11,
+                            BaseHealth = 2,
                             Description = "Зелёная сталь, уравновешенная хранителями Эверфолла.",
                             Name = "Эйрвудский клинок",
                             Slot = 0,
@@ -427,6 +469,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "wooden-staff",
                             BaseArmor = 0,
                             BaseAttackPower = 5,
+                            BaseHealth = 0,
                             Description = "Фокус, вырезанный из упавшей ветви Эйрвуда.",
                             Name = "Деревянный посох",
                             Slot = 0,
@@ -437,6 +480,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "hunter-bow",
                             BaseArmor = 0,
                             BaseAttackPower = 5,
+                            BaseHealth = 0,
                             Description = "Надёжный лук, подготовленный для лесных троп.",
                             Name = "Охотничий лук",
                             Slot = 0,
@@ -447,6 +491,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "scout-hood",
                             BaseArmor = 3,
                             BaseAttackPower = 0,
+                            BaseHealth = 6,
                             Description = "Глубокий капюшон, скрывающий очертания владельца.",
                             Name = "Капюшон разведчика",
                             Slot = 1,
@@ -457,6 +502,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "basalt-helm",
                             BaseArmor = 8,
                             BaseAttackPower = 1,
+                            BaseHealth = 16,
                             Description = "Тёмные пластины защищают от когтей и падающих камней.",
                             Name = "Базальтовый шлем",
                             Slot = 1,
@@ -467,6 +513,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "patched-jerkin",
                             BaseArmor = 5,
                             BaseAttackPower = 0,
+                            BaseHealth = 10,
                             Description = "Многослойная кожа, пережившая множество охот.",
                             Name = "Латаная куртка",
                             Slot = 2,
@@ -477,6 +524,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "emberguard-mail",
                             BaseArmor = 13,
                             BaseAttackPower = 1,
+                            BaseHealth = 26,
                             Description = "Потемневшие от жара звенья из дозорной башни нагорья.",
                             Name = "Кольчуга Угольной стражи",
                             Slot = 2,
@@ -487,6 +535,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "leather-gloves",
                             BaseArmor = 2,
                             BaseAttackPower = 1,
+                            BaseHealth = 4,
                             Description = "Простые перчатки, укреплённые сосновой смолой.",
                             Name = "Кожаные перчатки",
                             Slot = 3,
@@ -497,6 +546,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "cindergrip-gauntlets",
                             BaseArmor = 6,
                             BaseAttackPower = 3,
+                            BaseHealth = 12,
                             Description = "Тяжёлые рукавицы для работы с вулканическим железом.",
                             Name = "Пеплохватные рукавицы",
                             Slot = 3,
@@ -507,6 +557,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "trail-pants",
                             BaseArmor = 3,
                             BaseAttackPower = 0,
+                            BaseHealth = 6,
                             Description = "Бесшумная кожаная одежда для мокрых зарослей.",
                             Name = "Походные штаны",
                             Slot = 4,
@@ -517,6 +568,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "ashwalker-legguards",
                             BaseArmor = 8,
                             BaseAttackPower = 1,
+                            BaseHealth = 16,
                             Description = "Чешуйчатая защита для коварных горных склонов.",
                             Name = "Поножи пеплохода",
                             Slot = 4,
@@ -527,6 +579,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "old-boots",
                             BaseArmor = 2,
                             BaseAttackPower = 0,
+                            BaseHealth = 4,
                             Description = "Стёртые подошвы, пережившие дороги и похуже.",
                             Name = "Старые сапоги",
                             Slot = 5,
@@ -537,6 +590,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "cragstep-boots",
                             BaseArmor = 6,
                             BaseAttackPower = 1,
+                            BaseHealth = 12,
                             Description = "Сапоги с железными носами и зацепами для битого камня.",
                             Name = "Скальные сапоги",
                             Slot = 5,
@@ -547,6 +601,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "iron-ring",
                             BaseArmor = 1,
                             BaseAttackPower = 1,
+                            BaseHealth = 2,
                             Description = "Простой ободок, хранящий упрямую решимость солдата.",
                             Name = "Железное кольцо",
                             Slot = 6,
@@ -557,6 +612,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "mossbound-ring",
                             BaseArmor = 3,
                             BaseAttackPower = 4,
+                            BaseHealth = 6,
                             Description = "Живые волокна обвивают этот древний ободок.",
                             Name = "Замшелое кольцо",
                             Slot = 6,
@@ -567,6 +623,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "bone-charm",
                             BaseArmor = 1,
                             BaseAttackPower = 2,
+                            BaseHealth = 2,
                             Description = "Мелкие лесные кости, нанизанные на выцветший шнур.",
                             Name = "Костяной оберег",
                             Slot = 7,
@@ -577,6 +634,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "sunstone-pendant",
                             BaseArmor = 3,
                             BaseAttackPower = 5,
+                            BaseHealth = 6,
                             Description = "Тёплый кристалл из святилища на нагорье.",
                             Name = "Подвеска солнечного камня",
                             Slot = 7,
@@ -587,6 +645,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "wisp-lantern",
                             BaseArmor = 2,
                             BaseAttackPower = 3,
+                            BaseHealth = 4,
                             Description = "Пойманный огонёк предупреждает о скрытой опасности.",
                             Name = "Фонарь блуждающего огня",
                             Slot = 8,
@@ -597,6 +656,7 @@ namespace Elyndor.Infrastructure.Migrations
                             Id = "hollowroot-heart",
                             BaseArmor = 7,
                             BaseAttackPower = 8,
+                            BaseHealth = 14,
                             Description = "Безмолвный пульс затопленного склепа.",
                             Name = "Сердце Полого Корня",
                             Slot = 8,
@@ -2147,6 +2207,17 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Navigation("DungeonTemplate");
 
                     b.Navigation("MonsterTemplate");
+                });
+
+            modelBuilder.Entity("Elyndor.Domain.EconomyOperation", b =>
+                {
+                    b.HasOne("Elyndor.Domain.Character", "Character")
+                        .WithMany()
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Character");
                 });
 
             modelBuilder.Entity("Elyndor.Domain.Encounter", b =>

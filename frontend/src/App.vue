@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api } from './api'
+import { ApiError, api } from './api'
 import DungeonScreen from './components/DungeonScreen.vue'
 import AdminScreen from './components/AdminScreen.vue'
 import ClassSelection from './components/ClassSelection.vue'
 import HeroScreen from './components/HeroScreen.vue'
 import InventoryScreen from './components/InventoryScreen.vue'
 import WorldScreen from './components/WorldScreen.vue'
-import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatResult, Dungeon, Encounter, Item, Location, Skill } from './types'
+import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, Skill } from './types'
 
 type Screen = 'world' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
 const screen = ref<Screen>('world')
@@ -20,18 +20,33 @@ const skills = ref<Skill[]>([])
 const adminState = ref<AdminState | null>(null)
 const adminAvailable = ref(false)
 const encounter = ref<Encounter | null>(null)
+const combatEvents = ref<CombatEvent[]>([])
+const recoveryQuote = ref<RecoveryQuote | null>(null)
+const highlightedItemId = ref<string | null>(null)
 const loading = ref(true)
 const pending = ref(false)
 const error = ref('')
 const combatMessage = ref('Воздух вокруг становится тяжёлым.')
 
 const currentLocation = computed(() => locations.value.find(x => x.isCurrent))
+const totalVictories = computed(() => locations.value.reduce((sum, x) => sum + x.victories, 0))
+const tutorialSteps = computed(() => [
+  { label: 'Выбрать класс', done: !!character.value?.isClassSelected },
+  { label: 'Отправиться в боевую локацию', done: currentLocation.value?.type === 'CombatZone' || totalVictories.value > 0 },
+  { label: 'Победить 3 монстров', done: totalVictories.value >= 3 },
+  { label: 'Вызвать и победить босса', done: locations.value.some(x => x.bossDefeated) },
+  { label: 'Открыть подземелье', done: dungeons.value.some(x => x.availability !== 'Locked') },
+  { label: 'Получить и надеть предмет', done: items.value.some(x => x.isEquipped) },
+])
+const nextGoal = computed(() => tutorialSteps.value.find(x => !x.done))
+const sliceCompleted = computed(() => tutorialSteps.value.every(x => x.done) && dungeons.value.some(x => x.availability === 'Completed'))
 
 async function loadAll() {
   loading.value = true
   try {
-    const [hero, world, inventory, dungeonList, classList] = await Promise.all([api.character(), api.locations(), api.inventory(), api.dungeons(), api.classes()])
+    const [hero, world, inventory, dungeonList, classList, quote] = await Promise.all([api.character(), api.locations(), api.inventory(), api.dungeons(), api.classes(), api.recoveryQuote()])
     character.value = hero; locations.value = world; items.value = inventory; dungeons.value = dungeonList; classes.value = classList
+    recoveryQuote.value = quote
     skills.value = await api.skills()
     try { adminState.value = await api.adminState(); adminAvailable.value = true } catch { adminAvailable.value = false }
   } catch (e) { error.value = message(e) }
@@ -40,9 +55,11 @@ async function loadAll() {
 
 async function openScreen(next: Screen) {
   screen.value = next; error.value = ''
-  if (next === 'inventory' || next === 'character') items.value = await api.inventory()
-  if (next === 'dungeons') dungeons.value = await api.dungeons()
-  if (next === 'admin' && adminAvailable.value) adminState.value = await api.adminState()
+  await perform(async () => {
+    if (next === 'inventory' || next === 'character') items.value = await api.inventory()
+    if (next === 'dungeons') dungeons.value = await api.dungeons()
+    if (next === 'admin' && adminAvailable.value) adminState.value = await api.adminState()
+  })
 }
 
 async function selectClass(characterClass: CharacterClass) {
@@ -50,9 +67,9 @@ async function selectClass(characterClass: CharacterClass) {
 }
 
 async function travel(location: Location) { await perform(async () => { character.value = await api.travel(location.id); encounter.value = null; await refreshWorld() }) }
-async function recover() { await perform(async () => { character.value = await api.recover(); encounter.value = null; combatMessage.value = 'Вы перевязываете раны и восстанавливаете силы.' }) }
-async function hunt() { await perform(async () => { encounter.value = await api.hunt(); combatMessage.value = `Перед вами появляется: ${encounter.value.monsterName}.` }) }
-async function boss() { await perform(async () => { encounter.value = await api.boss(); combatMessage.value = `${encounter.value.monsterName} принимает ваш вызов.` }) }
+async function recover() { await perform(async () => { character.value = await api.recover(); recoveryQuote.value = await api.recoveryQuote(); encounter.value = null; combatEvents.value = []; combatMessage.value = 'Вы перевязываете раны и восстанавливаете силы.' }) }
+async function hunt() { await perform(async () => { encounter.value = await api.hunt(); combatEvents.value = []; combatMessage.value = `Перед вами появляется: ${encounter.value.monsterName}.` }) }
+async function boss() { await perform(async () => { encounter.value = await api.boss(); combatEvents.value = []; combatMessage.value = `${encounter.value.monsterName} принимает ваш вызов.` }) }
 
 async function act(action: CombatAction) {
   if (!encounter.value) return
@@ -69,6 +86,7 @@ async function useSkill(skillId: string) {
 
 function applyCombatResult(result: CombatResult) {
   encounter.value = result.encounter
+  combatEvents.value.push(...result.events)
   const healing = result.healingReceived > 0 ? ` Восстановлено: ${result.healingReceived}.` : ''
   if (result.encounter.status === 'Won') combatMessage.value = `Последний удар наносит ${result.damageDealt} урона.${healing}`
   else if (result.encounter.status === 'Lost') combatMessage.value = `Вы получаете ${result.damageReceived} урона и падаете.${healing}`
@@ -78,16 +96,22 @@ function applyCombatResult(result: CombatResult) {
 
 async function refreshAfterCombat() {
   character.value = await api.character()
+  recoveryQuote.value = await api.recoveryQuote()
   skills.value = await api.skills()
   if (encounter.value?.status === 'Won') { items.value = await api.inventory(); await refreshWorld(); dungeons.value = await api.dungeons() }
 }
 
-async function nextBattle() { encounter.value = null; await hunt() }
+async function nextBattle() { encounter.value = null; combatEvents.value = []; await hunt() }
 
 async function equip(item: Item) { await perform(async () => { character.value = await api.equip(item.id); items.value = await api.inventory() }) }
+async function unequip(item: Item) { await perform(async () => { character.value = await api.unequip(item.id); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote() }) }
+async function sell(item: Item) { await perform(async () => { const result = await api.sell(item.id, crypto.randomUUID()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано: ${item.name}. Получено ${result.goldChanged} золота.` }) }
+async function sellCommon() { await perform(async () => { const result = await api.sellCommon(crypto.randomUUID()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано предметов: ${result.itemsAffected}. Получено ${result.goldChanged} золота.` }) }
+async function viewLoot(itemId: string) { highlightedItemId.value = itemId; await openScreen('inventory'); requestAnimationFrame(() => document.getElementById(`item-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })) }
 async function startDungeon(dungeon: Dungeon) {
   await perform(async () => {
     encounter.value = dungeon.activeRunId ? await api.continueDungeon(dungeon.activeRunId) : await api.startDungeon(dungeon.id)
+    combatEvents.value = []
     combatMessage.value = `Этап ${dungeon.currentStage || 1}: ${encounter.value.monsterName}.`
   })
 }
@@ -101,11 +125,16 @@ async function continueDungeon() {
   }
   await perform(async () => {
     encounter.value = await api.continueDungeon(runId)
+    combatEvents.value = []
     combatMessage.value = `В глубине вас ждёт: ${encounter.value.monsterName}.`
   })
 }
 
 async function refreshWorld() { locations.value = await api.locations() }
+async function refreshCurrentState() {
+  const [hero, world, inventory, dungeonList, quote] = await Promise.all([api.character(), api.locations(), api.inventory(), api.dungeons(), api.recoveryQuote()])
+  character.value = hero; locations.value = world; items.value = inventory; dungeons.value = dungeonList; recoveryQuote.value = quote
+}
 async function refreshAdmin(state: AdminState) {
   adminState.value = state
   character.value = await api.character(); skills.value = await api.skills(); items.value = await api.inventory(); await refreshWorld(); dungeons.value = await api.dungeons()
@@ -118,11 +147,26 @@ async function adminResetClass() { await perform(async () => refreshAdmin(await 
 async function adminHeal() { await perform(async () => refreshAdmin(await api.adminHeal())) }
 async function adminReset() { await perform(async () => refreshAdmin(await api.adminReset())) }
 async function perform(action: () => Promise<void>) {
+  if (pending.value) return
   pending.value = true; error.value = ''
-  try { await action() } catch (e) { error.value = message(e) }
+  try { await action() } catch (e) {
+    error.value = message(e)
+    if (e instanceof ApiError && e.kind === 'conflict') {
+      try { await refreshCurrentState() } catch { /* Keep the last usable state on a temporary failure. */ }
+    }
+  }
   finally { pending.value = false }
 }
-function message(value: unknown) { return value instanceof Error ? value.message : 'Что-то пошло не так.' }
+function message(value: unknown) {
+  if (value instanceof ApiError && value.kind === 'auth') return 'Авторизация истекла. Закройте игру и снова откройте её из Telegram.'
+  return value instanceof Error ? value.message : 'Что-то пошло не так.'
+}
+function goToNextGoal() {
+  const index = tutorialSteps.value.findIndex(x => !x.done)
+  if (index === 5) void openScreen('inventory')
+  else if (index === 4) void openScreen('dungeons')
+  else void openScreen('world')
+}
 onMounted(loadAll)
 </script>
 
@@ -135,21 +179,27 @@ onMounted(loadAll)
     <div v-if="character" class="status-strip">
       <span>{{ currentLocation?.name }}</span><div class="mini-health"><i :style="{ width: character.currentHealth / character.stats.maxHealth * 100 + '%' }"></i></div><span>{{ character.currentHealth }} ОЗ</span>
     </div>
+    <div v-if="character" class="xp-strip"><span>Опыт</span><div class="progress"><i :style="{ width: character.experience / character.experienceToNextLevel * 100 + '%' }"></i></div><span>{{ character.experience }} / {{ character.experienceToNextLevel }} · осталось {{ character.experienceToNextLevel - character.experience }}</span></div>
 
     <main>
       <div v-if="loading" class="state-message"><div class="loading-rune">✦</div>Врата Элиндора открываются…</div>
       <div v-else-if="error && !character" class="state-message error">{{ error }}<button @click="loadAll">Повторить</button></div>
       <template v-else-if="character">
         <div v-if="error" class="notice error">{{ error }}</div>
-        <WorldScreen v-if="screen === 'world'" :character="character" :locations="locations" :encounter="encounter?.dungeonRunId ? null : encounter" :pending="pending" :message="combatMessage"
-          @travel="travel" @recover="recover" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" />
-        <DungeonScreen v-else-if="screen === 'dungeons'" :dungeons="dungeons" :encounter="encounter" :pending="pending" :message="combatMessage"
-          @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @continue-dungeon="continueDungeon" />
-        <InventoryScreen v-else-if="screen === 'inventory'" :items="items" :pending="pending" @equip="equip" />
+        <section v-if="sliceCompleted" class="slice-complete"><b>✦ Вертикальный срез завершён</b><span>Вы покорили первый регион Элиндора. Теперь можно улучшать снаряжение и готовиться к новым землям.</span></section>
+        <details v-else class="journey" open>
+          <summary><span><small>Что делать дальше?</small><b>{{ nextGoal?.label }}</b></span><button @click.prevent="goToNextGoal">Показать</button></summary>
+          <ol><li v-for="step in tutorialSteps" :key="step.label" :class="{ done: step.done }"><i>{{ step.done ? '✓' : '·' }}</i>{{ step.label }}</li></ol>
+        </details>
+        <WorldScreen v-if="screen === 'world'" :character="character" :locations="locations" :encounter="encounter?.dungeonRunId ? null : encounter" :pending="pending" :message="combatMessage" :events="combatEvents" :recovery-quote="recoveryQuote"
+          @travel="travel" @recover="recover" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
+        <DungeonScreen v-else-if="screen === 'dungeons'" :dungeons="dungeons" :encounter="encounter" :pending="pending" :message="combatMessage" :events="combatEvents"
+          @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
+        <InventoryScreen v-else-if="screen === 'inventory'" :items="items" :pending="pending" :highlight-id="highlightedItemId" @equip="equip" @unequip="unequip" @sell="sell" @sell-common="sellCommon" />
         <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" />
         <AdminScreen v-else-if="screen === 'admin' && adminState" :state="adminState" :pending="pending"
           @level="adminLevel" @gold="adminGold" @class="adminClass" @reset-class="adminResetClass" @heal="adminHeal" @reset="adminReset" />
-        <section v-else class="city-screen"><span class="eyebrow">Рубеж держится</span><h2>Эверфолл</h2><div class="city-scene"><div class="tower">♜</div><p>Из кузницы доносятся удары молота. Под освещёнными фонарями арками охотники обмениваются слухами.</p></div><button class="primary" :disabled="pending" @click="recover">Отдохнуть у Очага путника</button><button @click="openScreen('world')">Выйти через северные ворота</button></section>
+        <section v-else class="city-screen"><span class="eyebrow">Рубеж держится</span><h2>Эверфолл</h2><div class="city-scene"><div class="tower">♜</div><p>Из кузницы доносятся удары молота. Под освещёнными фонарями арками охотники обмениваются слухами.</p></div><div class="city-service"><b>Очаг путника</b><span>Полностью восстановит {{ recoveryQuote?.missingHealth ?? 0 }} здоровья.</span><button class="primary" :disabled="pending || !recoveryQuote?.canAfford || recoveryQuote?.cost === 0" @click="recover">Восстановиться · {{ recoveryQuote?.cost ?? '…' }} ◆</button></div><button @click="openScreen('world')">Выйти через северные ворота</button></section>
       </template>
     </main>
 

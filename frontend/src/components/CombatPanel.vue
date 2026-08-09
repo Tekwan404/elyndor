@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { CombatAction, Encounter } from '../types'
+import type { CombatAction, CombatEvent, Encounter } from '../types'
 import { rankLabel, rarityLabel } from '../localization'
 
-defineProps<{ encounter: Encounter; pending: boolean; message: string }>()
+defineProps<{ encounter: Encounter; pending: boolean; message: string; events: CombatEvent[] }>()
 const emit = defineEmits<{
-  act: [action: CombatAction]; skill: [skillId: string]; continueDungeon: []; next: []; recover: []
+  act: [action: CombatAction]; skill: [skillId: string]; continueDungeon: []; next: []; recover: []; viewLoot: [itemId: string]
 }>()
 </script>
 
@@ -20,7 +20,7 @@ const emit = defineEmits<{
     <div class="bar-label"><span>Герой</span><span>{{ encounter.characterHealth }} / {{ encounter.characterMaxHealth }}</span></div>
     <div class="health player"><i :style="{ width: encounter.characterHealth / encounter.characterMaxHealth * 100 + '%' }"></i></div>
 
-    <p class="combat-log">{{ message }}</p>
+    <div class="combat-journal"><strong>Журнал боя</strong><p v-if="events.length === 0">{{ message }}</p><p v-for="(event, index) in events" :key="index" :class="`event-${event.type.toLowerCase()}`">{{ event.text }}</p></div>
     <div v-if="encounter.status === 'Active'" class="combat-actions">
       <button :disabled="pending" @click="emit('act', 'BasicAttack')"><b>⚔</b>Удар<small>Надёжная атака</small></button>
       <button :disabled="pending" @click="emit('act', 'PowerStrike')"><b>✦</b>Натиск<small>Урон ×2 · 25% промах</small></button>
@@ -30,7 +30,7 @@ const emit = defineEmits<{
       <button v-for="skill in encounter.skills" :key="skill.id" :disabled="pending || !skill.isUnlocked || skill.remainingCooldown > 0"
         :class="{ locked: !skill.isUnlocked }" @click="emit('skill', skill.id)">
         <b>{{ skill.icon }}</b><span>{{ skill.name }}</span>
-        <small v-if="!skill.isUnlocked">Ур. {{ skill.unlockLevel }}</small>
+        <small v-if="!skill.isUnlocked">{{ skill.lockedReason || `Ур. ${skill.unlockLevel}` }}</small>
         <small v-else-if="skill.remainingCooldown">Через {{ skill.remainingCooldown }} ход.</small>
         <small v-else>{{ skill.cooldownTurns }} ход. перезарядки</small>
       </button>
@@ -41,6 +41,7 @@ const emit = defineEmits<{
       <span v-if="encounter.reward?.item" :class="`loot ${encounter.reward.item.rarity.toLowerCase()}`">
         Найдено: {{ encounter.reward.item.name }} ({{ rarityLabel(encounter.reward.item.rarity) }})
       </span>
+      <button v-if="encounter.reward?.item" @click="emit('viewLoot', encounter.reward.item.id)">Посмотреть предмет</button>
       <button v-if="encounter.dungeonRunId" class="primary" :disabled="pending" @click="emit('continueDungeon')">Спуститься глубже</button>
       <button v-else class="primary next-button" :disabled="pending" @click="emit('next')">Дальше</button>
     </div>

@@ -16,16 +16,17 @@ export type ClassOption = {
 }
 export type Skill = {
   id: string; class: CharacterClass; name: string; description: string; icon: string
-  unlockLevel: number; isUnlocked: boolean; cooldownTurns: number; remainingCooldown: number
+  unlockLevel: number; isUnlocked: boolean; cooldownTurns: number; remainingCooldown: number; lockedReason?: string | null
 }
 export type Location = {
   id: string; name: string; description: string; type: 'City' | 'CombatZone'
   recommendedLevelMin: number; recommendedLevelMax: number; isCurrent: boolean; isUnlocked: boolean
-  victories: number; bossUnlockVictories: number; bossName: string | null; bossDefeated: boolean
+  victories: number; bossUnlockVictories: number; bossName: string | null; bossDefeated: boolean; lockedReason?: string | null
 }
 export type Item = {
   id: string; name: string; description: string; rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic'
-  slot: string; attackPower: number; armor: number; isEquipped: boolean
+  slot: string; attackPower: number; armor: number; health: number; isEquipped: boolean; sellPrice: number
+  attackDelta: number; armorDelta: number; healthDelta: number
 }
 export type Reward = { experience: number; gold: number; item: Item | null }
 export type Encounter = {
@@ -36,8 +37,11 @@ export type Encounter = {
 }
 export type CombatResult = {
   damageDealt: number; damageReceived: number; healingReceived: number
-  powerStrikeMissed: boolean; encounter: Encounter
+  powerStrikeMissed: boolean; encounter: Encounter; events: CombatEvent[]
 }
+export type CombatEvent = { type: 'Action' | 'Damage' | 'IncomingDamage' | 'Miss' | 'Healing' | 'Effect' | 'LevelUp' | 'Reward' | 'Loot' | 'Victory' | 'Defeat'; text: string; value?: number | null }
+export type EconomyResult = { gold: number; goldChanged: number; itemsAffected: number; wasAlreadyProcessed: boolean }
+export type RecoveryQuote = { missingHealth: number; cost: number; canAfford: boolean }
 export type AdminState = {
   characterId: string; characterName: string; class: CharacterClass; level: number; gold: number
   currentHealth: number; maxHealth: number; locationId: string; inventoryCount: number
@@ -47,4 +51,5 @@ export type Dungeon = {
   id: string; name: string; description: string; recommendedLevel: number; isUnlocked: boolean
   activeRunId: string | null; currentStage: number; totalStages: number
   status: 'Active' | 'Completed' | 'Failed' | null
+  availability: 'Locked' | 'Available' | 'Active' | 'Failed' | 'Completed'; lockedReason: string | null
 }

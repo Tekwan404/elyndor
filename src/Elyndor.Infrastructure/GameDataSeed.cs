@@ -108,7 +108,7 @@ internal static class GameDataSeed
         modelBuilder.Entity<ItemTemplate>().HasData(items.Select(x => new ItemTemplate
         {
             Id = x.Id, Name = x.Name, Description = x.Description, Type = x.Type, Slot = x.Slot,
-            BaseAttackPower = x.Attack, BaseArmor = x.Armor
+            BaseAttackPower = x.Attack, BaseArmor = x.Armor, BaseHealth = x.Armor * 2
         }));
 
         var legacyLoot = new[]

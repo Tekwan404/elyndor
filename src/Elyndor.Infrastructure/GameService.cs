@@ -55,7 +55,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             return new LocationDto(location.Id, location.Name, location.Description, location.Type,
                 location.RecommendedLevelMin, location.RecommendedLevelMax, location.Id == character.LocationId,
                 unlocked, progress?.Victories ?? 0, GameRules.BossUnlockVictories, boss?.Name,
-                progress?.BossDefeated ?? false);
+                progress?.BossDefeated ?? false, unlocked ? null : "Победите босса предыдущего региона.");
         }).ToList();
     }
 
@@ -78,9 +78,21 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         await EnsureNoActiveEncounterAsync(userId, ct);
         var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
             ?? throw new GameRuleException("Персонаж не найден.");
-        character.CurrentHealth = CalculateStats(character).MaxHealth;
+        var maxHealth = CalculateStats(character).MaxHealth;
+        var cost = Math.Min(character.Gold, GameRules.CalculateRecoveryCost(character.CurrentHealth, maxHealth));
+        character.Gold -= cost;
+        character.CurrentHealth = maxHealth;
         await db.SaveChangesAsync(ct);
         return MapCharacter(character);
+    }
+
+    public async Task<RecoveryQuoteDto> GetRecoveryQuoteAsync(Guid userId, CancellationToken ct)
+    {
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        var maxHealth = CalculateStats(character).MaxHealth;
+        var cost = Math.Min(character.Gold, GameRules.CalculateRecoveryCost(character.CurrentHealth, maxHealth));
+        return new RecoveryQuoteDto(Math.Max(0, maxHealth - character.CurrentHealth), (int)cost, true);
     }
 
     public async Task<EncounterDto> StartHuntAsync(Guid userId, CancellationToken ct)
@@ -127,6 +139,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             CombatAction.Guard => Math.Max(1, stats.AttackPower * 2 / 3),
             _ => throw new GameRuleException("Неизвестное боевое действие.")
         };
+        var previousLevel = encounter.Character.Level;
         var result = ResolveCombatTurn(encounter, stats, attackPower, encounter.MonsterTemplate.Armor,
             action == CombatAction.Guard ? 50 : 100, 0, missed);
 
@@ -139,8 +152,10 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         {
             throw new GameConflictException("Состояние сражения уже изменено другим запросом.");
         }
+        var actionName = action switch { CombatAction.BasicAttack => "Удар", CombatAction.PowerStrike => "Натиск", CombatAction.Guard => "Защита", _ => "Действие" };
         return new CombatActionResultDto(result.DamageDealt, result.DamageReceived, result.HealingReceived,
-            missed, await MapEncounterAsync(encounter, result.Reward, ct));
+            missed, await MapEncounterAsync(encounter, result.Reward, ct),
+            BuildCombatEvents(actionName, action == CombatAction.Guard, missed, result, previousLevel, encounter));
     }
 
     public async Task<CombatActionResultDto> UseSkillAsync(
@@ -179,6 +194,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             cooldown.AvailableAtTurn = encounter.TurnNumber + skill.CooldownTurns;
         }
 
+        var previousLevel = encounter.Character.Level;
         var result = ResolveCombatTurn(encounter, stats, attackPower, effectiveArmor,
             skill.IncomingDamagePercent, skill.HealingPercent, missed);
         try
@@ -191,13 +207,16 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             throw new GameConflictException("Состояние сражения уже изменено другим запросом.");
         }
         return new CombatActionResultDto(result.DamageDealt, result.DamageReceived, result.HealingReceived,
-            missed, await MapEncounterAsync(encounter, result.Reward, ct));
+            missed, await MapEncounterAsync(encounter, result.Reward, ct),
+            BuildCombatEvents(skill.Name, skill.IncomingDamagePercent < 100, missed, result, previousLevel, encounter));
     }
 
-    public async Task<IReadOnlyList<ItemDto>> GetInventoryAsync(Guid userId, CancellationToken ct) =>
-        await db.ItemInstances.Where(x => x.Character.UserId == userId).OrderByDescending(x => x.CreatedAt)
-            .Select(x => new ItemDto(x.Id, x.ItemTemplate.Name, x.ItemTemplate.Description, x.Rarity,
-                x.ItemTemplate.Slot, x.AttackPower, x.Armor, x.IsEquipped)).ToListAsync(ct);
+    public async Task<IReadOnlyList<ItemDto>> GetInventoryAsync(Guid userId, CancellationToken ct)
+    {
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        return character.Items.OrderByDescending(x => x.CreatedAt).Select(x => MapItem(x, character)).ToList();
+    }
 
     public async Task<CharacterDto> EquipAsync(Guid userId, Guid itemId, CancellationToken ct)
     {
@@ -213,20 +232,86 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         return MapCharacter(character);
     }
 
+    public async Task<CharacterDto> UnequipAsync(Guid userId, Guid itemId, CancellationToken ct)
+    {
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        var item = character.Items.SingleOrDefault(x => x.Id == itemId)
+            ?? throw new GameRuleException("Этот предмет не принадлежит персонажу.");
+        if (!item.IsEquipped) throw new GameConflictException("Предмет уже снят.");
+        item.IsEquipped = false;
+        await db.SaveChangesAsync(ct);
+        character.CurrentHealth = Math.Min(character.CurrentHealth, CalculateStats(character).MaxHealth);
+        return MapCharacter(character);
+    }
+
+    public async Task<EconomyResultDto> SellItemsAsync(
+        Guid userId, SellItemsRequest request, bool commonOnly, CancellationToken ct)
+    {
+        if (request.RequestId == Guid.Empty) throw new GameRuleException("Не указан идентификатор операции.");
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        var completed = await db.EconomyOperations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.CharacterId == character.Id && x.RequestId == request.RequestId, ct);
+        if (completed is not null)
+            return new EconomyResultDto(character.Gold, completed.GoldAmount, completed.ItemsAffected, true);
+
+        var requestedIds = request.ItemIds?.Distinct().ToHashSet() ?? [];
+        var items = character.Items.Where(x => commonOnly
+                ? x.Rarity == ItemRarity.Common && !x.IsEquipped
+                : requestedIds.Contains(x.Id))
+            .ToList();
+        if (!commonOnly && requestedIds.Count == 0) throw new GameRuleException("Выберите предмет для продажи.");
+        if (!commonOnly && items.Count != requestedIds.Count) throw new GameRuleException("Один из предметов не найден.");
+        if (items.Any(x => x.IsEquipped)) throw new GameRuleException("Нельзя продать надетое снаряжение.");
+        if (items.Count == 0) throw new GameRuleException("Нет обычных предметов для продажи.");
+
+        var gold = items.Sum(x => (long)GameRules.CalculateSellPrice(x.Rarity, x.AttackPower, x.Armor, x.Health));
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        character.Gold += gold;
+        db.ItemInstances.RemoveRange(items);
+        db.EconomyOperations.Add(new EconomyOperation
+        {
+            Id = Guid.NewGuid(), CharacterId = character.Id, RequestId = request.RequestId,
+            Type = commonOnly ? "SellCommon" : "SellItems", ItemsAffected = items.Count,
+            GoldAmount = gold, CreatedAt = DateTime.UtcNow
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync(ct);
+            throw new GameConflictException("Операция продажи уже выполняется. Обновите инвентарь.");
+        }
+        return new EconomyResultDto(character.Gold, gold, items.Count, false);
+    }
+
     public async Task<IReadOnlyList<DungeonDto>> GetDungeonsAsync(Guid userId, CancellationToken ct)
     {
         var character = await db.Characters.SingleOrDefaultAsync(x => x.UserId == userId, ct)
             ?? throw new GameRuleException("Персонаж не найден.");
         var templates = await db.DungeonTemplates.Include(x => x.Stages).ToListAsync(ct);
-        var runs = await db.DungeonRuns.Where(x => x.CharacterId == character.Id && x.Status == DungeonRunStatus.Active)
-            .ToListAsync(ct);
+        var runs = await db.DungeonRuns.Where(x => x.CharacterId == character.Id)
+            .OrderByDescending(x => x.StartedAt).ToListAsync(ct);
         var defeated = await db.Encounters.Where(x => x.CharacterId == character.Id && x.Status == EncounterStatus.Won)
             .Select(x => x.MonsterTemplateId).Distinct().ToListAsync(ct);
         return templates.Select(x =>
         {
-            var run = runs.SingleOrDefault(r => r.DungeonTemplateId == x.Id);
-            return new DungeonDto(x.Id, x.Name, x.Description, x.RecommendedLevel, defeated.Contains(x.RequiredBossId),
-                run?.Id, run?.CurrentStageIndex ?? 0, x.Stages.Count, run?.Status);
+            var unlocked = defeated.Contains(x.RequiredBossId);
+            var run = runs.FirstOrDefault(r => r.DungeonTemplateId == x.Id);
+            var activeRun = runs.FirstOrDefault(r => r.DungeonTemplateId == x.Id && r.Status == DungeonRunStatus.Active);
+            var availability = !unlocked ? DungeonAvailability.Locked : activeRun is not null ? DungeonAvailability.Active : run?.Status switch
+            {
+                DungeonRunStatus.Completed => DungeonAvailability.Completed,
+                DungeonRunStatus.Failed => DungeonAvailability.Failed,
+                _ => DungeonAvailability.Available
+            };
+            return new DungeonDto(x.Id, x.Name, x.Description, x.RecommendedLevel, unlocked,
+                activeRun?.Id, activeRun?.CurrentStageIndex ?? run?.CurrentStageIndex ?? 0, x.Stages.Count, run?.Status,
+                availability, unlocked ? null : "Победите регионального босса Эйрвуда.");
         }).ToList();
     }
 
@@ -315,7 +400,8 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         {
             Id = Guid.NewGuid(), CharacterId = encounter.CharacterId, ItemTemplateId = entry.ItemTemplateId,
             ItemTemplate = entry.ItemTemplate, Rarity = rarity, AttackPower = entry.ItemTemplate.BaseAttackPower * multiplier,
-            Armor = entry.ItemTemplate.BaseArmor * multiplier, CreatedAt = DateTime.UtcNow
+            Armor = entry.ItemTemplate.BaseArmor * multiplier,
+            Health = entry.ItemTemplate.BaseHealth * multiplier, CreatedAt = DateTime.UtcNow
         };
         db.ItemInstances.Add(item);
         return item;
@@ -449,11 +535,48 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         };
         return new CharacterStatsDto(character.Stats.Strength, character.Stats.Dexterity,
             character.Stats.Intelligence, character.Stats.Vitality, primary + gear.Sum(x => x.AttackPower),
-            gear.Sum(x => x.Armor), GameRules.CalculateMaxHealth(character.Stats, character.Level));
+            gear.Sum(x => x.Armor), GameRules.CalculateMaxHealth(character.Stats, character.Level) + gear.Sum(x => x.Health));
     }
 
-    private static ItemDto MapItem(ItemInstance item) => new(item.Id, item.ItemTemplate.Name,
-        item.ItemTemplate.Description, item.Rarity, item.ItemTemplate.Slot, item.AttackPower, item.Armor, item.IsEquipped);
+    private static ItemDto MapItem(ItemInstance item, Character? character = null)
+    {
+        var equipped = character?.Items.FirstOrDefault(x => x.IsEquipped && x.ItemTemplate.Slot == item.ItemTemplate.Slot && x.Id != item.Id);
+        return new ItemDto(item.Id, item.ItemTemplate.Name, item.ItemTemplate.Description, item.Rarity,
+            item.ItemTemplate.Slot, item.AttackPower, item.Armor, item.Health, item.IsEquipped,
+            GameRules.CalculateSellPrice(item.Rarity, item.AttackPower, item.Armor, item.Health),
+            item.IsEquipped ? 0 : item.AttackPower - (equipped?.AttackPower ?? 0),
+            item.IsEquipped ? 0 : item.Armor - (equipped?.Armor ?? 0),
+            item.IsEquipped ? 0 : item.Health - (equipped?.Health ?? 0));
+    }
+
+    private static IReadOnlyList<CombatEventDto> BuildCombatEvents(
+        string actionName, bool protectedAction, bool missed,
+        (int DamageDealt, int DamageReceived, int HealingReceived, CombatRewardDto? Reward) result,
+        int previousLevel, Encounter encounter)
+    {
+        var events = new List<CombatEventDto> { new(CombatEventType.Action, $"Использовано: {actionName}.") };
+        if (missed) events.Add(new(CombatEventType.Miss, "Атака прошла мимо цели."));
+        else events.Add(new(CombatEventType.Damage, $"Нанесено {result.DamageDealt} урона.", result.DamageDealt));
+        if (protectedAction) events.Add(new(CombatEventType.Effect, "Защитный эффект уменьшает ответный урон."));
+        if (result.HealingReceived > 0) events.Add(new(CombatEventType.Healing, $"Восстановлено {result.HealingReceived} здоровья.", result.HealingReceived));
+        if (result.DamageReceived > 0) events.Add(new(CombatEventType.IncomingDamage, $"Получено {result.DamageReceived} урона.", result.DamageReceived));
+        if (encounter.Status == EncounterStatus.Won)
+        {
+            events.Add(new(CombatEventType.Victory, $"{encounter.MonsterTemplate.Name} повержен."));
+            if (encounter.Character.Level > previousLevel)
+                events.Add(new(CombatEventType.LevelUp, $"Новый уровень: {encounter.Character.Level}!", encounter.Character.Level));
+            if (result.Reward is not null)
+            {
+                events.Add(new(CombatEventType.Reward,
+                    $"Награда: {result.Reward.Experience} опыта и {result.Reward.Gold} золота."));
+                if (result.Reward.Item is not null)
+                    events.Add(new(CombatEventType.Loot, $"Найден предмет: {result.Reward.Item.Name}."));
+            }
+        }
+        else if (encounter.Status == EncounterStatus.Lost)
+            events.Add(new(CombatEventType.Defeat, "Герой пал в бою."));
+        return events;
+    }
 
     private async Task<EncounterDto> MapEncounterAsync(
         Encounter encounter, CombatRewardDto? reward, CancellationToken ct)
@@ -467,7 +590,8 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
                 .SingleOrDefault(x => x.SkillTemplateId == skill.Id)?.AvailableAtTurn ?? encounter.TurnNumber;
             return new SkillDto(skill.Id, skill.Class, skill.Name, skill.Description, skill.Icon,
                 skill.UnlockLevel, encounter.Character.IsClassSelected && encounter.Character.Level >= skill.UnlockLevel,
-                skill.CooldownTurns, Math.Max(0, availableAt - encounter.TurnNumber));
+                skill.CooldownTurns, Math.Max(0, availableAt - encounter.TurnNumber),
+                encounter.Character.Level < skill.UnlockLevel ? $"Требуется {skill.UnlockLevel} уровень." : null);
         }).ToList();
         return new EncounterDto(encounter.Id, encounter.MonsterTemplate.Name, encounter.MonsterTemplate.Description,
             encounter.MonsterTemplate.Rank, encounter.MonsterHealth, encounter.MonsterTemplate.MaxHealth,

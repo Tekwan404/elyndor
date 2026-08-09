@@ -7,7 +7,7 @@ public static class Endpoints
 {
     public static void MapElyndorEndpoints(this WebApplication app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        var api = app.MapGroup("/api").RequireAuthorization().RequireRateLimiting(RateLimitPolicies.Api);
 
         api.MapGet("/character", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.GetCharacterAsync(user.UserId, ct));
@@ -24,8 +24,10 @@ public static class Endpoints
             game.TravelAsync(user.UserId, locationId, ct));
         world.MapPost("/recover", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.RecoverAsync(user.UserId, ct));
+        world.MapGet("/recover/quote", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.GetRecoveryQuoteAsync(user.UserId, ct));
 
-        var combat = api.MapGroup("/combat");
+        var combat = api.MapGroup("/combat").RequireRateLimiting(RateLimitPolicies.Combat);
         combat.MapPost("/hunt", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.StartHuntAsync(user.UserId, ct));
         combat.MapPost("/boss", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
@@ -35,13 +37,19 @@ public static class Endpoints
         combat.MapPost("/encounters/{encounterId:guid}/skills/{skillId}", (Guid encounterId, string skillId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.UseSkillAsync(user.UserId, encounterId, skillId, ct));
 
-        var inventory = api.MapGroup("/inventory");
+        var inventory = api.MapGroup("/inventory").RequireRateLimiting(RateLimitPolicies.Economy);
         inventory.MapGet("/", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.GetInventoryAsync(user.UserId, ct));
         inventory.MapPost("/{itemId:guid}/equip", (Guid itemId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.EquipAsync(user.UserId, itemId, ct));
+        inventory.MapPost("/{itemId:guid}/unequip", (Guid itemId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.UnequipAsync(user.UserId, itemId, ct));
+        inventory.MapPost("/sell", (SellItemsRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.SellItemsAsync(user.UserId, request, false, ct));
+        inventory.MapPost("/sell-common", (SellItemsRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.SellItemsAsync(user.UserId, request, true, ct));
 
-        var dungeons = api.MapGroup("/dungeons");
+        var dungeons = api.MapGroup("/dungeons").RequireRateLimiting(RateLimitPolicies.Combat);
         dungeons.MapGet("/", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.GetDungeonsAsync(user.UserId, ct));
         dungeons.MapPost("/{dungeonId}/start", (string dungeonId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
