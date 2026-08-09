@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { ApiError, api } from './api'
 import DungeonScreen from './components/DungeonScreen.vue'
 import AdminScreen from './components/AdminScreen.vue'
@@ -9,7 +9,7 @@ import InventoryScreen from './components/InventoryScreen.vue'
 import WorldScreen from './components/WorldScreen.vue'
 import CityScreen from './components/CityScreen.vue'
 import { createRequestId } from './requestId'
-import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill, TalentTree } from './types'
+import type { AdminState, Character, CharacterClass, CharacterSpecialization, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill, TalentTree } from './types'
 
 type Screen = 'world' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
 const screen = ref<Screen>('world')
@@ -59,25 +59,31 @@ async function loadAll() {
   finally { loading.value = false }
 }
 
-async function openScreen(next: Screen) {
+async function openScreen(next: Screen, preserveScroll = false) {
   error.value = ''
   await perform(async () => {
-    if (next === 'city' && character.value?.locationId !== 'everfall') {
-      character.value = await api.travel('everfall'); encounter.value = null; combatEvents.value = []; await refreshWorld()
-    }
     if (next === 'inventory' || next === 'character') items.value = await api.inventory()
     if (next === 'dungeons') dungeons.value = await api.dungeons()
     if (next === 'city') { shopItems.value = await api.shop(); recoveryQuote.value = await api.recoveryQuote() }
     if (next === 'admin' && adminAvailable.value) adminState.value = await api.adminState()
     screen.value = next
   })
+  if (!preserveScroll) { await nextTick(); window.scrollTo({ top: 0, left: 0, behavior: 'auto' }) }
 }
 
 async function selectClass(characterClass: CharacterClass) {
   await perform(async () => { character.value = await api.selectClass(characterClass); skills.value = await api.skills(); talents.value = await api.talents() })
 }
 
-async function travel(location: Location) { await perform(async () => { character.value = await api.travel(location.id); encounter.value = null; await refreshWorld() }) }
+async function travel(location: Location) {
+  await perform(async () => {
+    character.value = await api.travel(location.id); encounter.value = null; await refreshWorld()
+    if (location.type === 'City') {
+      shopItems.value = await api.shop(); recoveryQuote.value = await api.recoveryQuote(); screen.value = 'city'
+    }
+  })
+  await nextTick(); window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+}
 async function recover() { await perform(async () => { character.value = await api.recover(); recoveryQuote.value = await api.recoveryQuote(); encounter.value = null; combatEvents.value = []; combatMessage.value = 'Вы перевязываете раны и восстанавливаете силы.' }) }
 async function hunt() { await perform(async () => { encounter.value = await api.hunt(); combatEvents.value = []; combatMessage.value = `Перед вами появляется: ${encounter.value.monsterName}.` }) }
 async function boss() { await perform(async () => { encounter.value = await api.boss(); combatEvents.value = []; combatMessage.value = `${encounter.value.monsterName} принимает ваш вызов.` }) }
@@ -117,11 +123,13 @@ async function nextBattle() { encounter.value = null; combatEvents.value = []; a
 
 async function equip(item: Item) { await perform(async () => { character.value = await api.equip(item.id); items.value = await api.inventory() }) }
 async function learnTalent(id: string) { await perform(async () => { talents.value = await api.learnTalent(id); character.value = await api.character() }) }
+async function selectSpecialization(id: CharacterSpecialization) { await perform(async () => { talents.value = await api.selectSpecialization(id) }) }
+async function resetTalents() { await perform(async () => { talents.value = await api.resetTalents(createRequestId()); character.value = await api.character() }) }
 async function unequip(item: Item) { await perform(async () => { character.value = await api.unequip(item.id); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote() }) }
 async function sell(item: Item) { await perform(async () => { const result = await api.sell(item.id, createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано: ${item.name}. Получено ${result.goldChanged} золота.` }) }
 async function sellCommon() { await perform(async () => { const result = await api.sellCommon(createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано предметов: ${result.itemsAffected}. Получено ${result.goldChanged} золота.` }) }
 async function buyShopItem(item: ShopItem) { await perform(async () => { await api.buyShopItem(item.id, createRequestId()); character.value = await api.character(); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote(); cityMessage.value = `${item.name} добавлен в инвентарь.` }) }
-async function viewLoot(itemId: string) { highlightedItemId.value = itemId; await openScreen('inventory'); requestAnimationFrame(() => document.getElementById(`item-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })) }
+async function viewLoot(itemId: string) { highlightedItemId.value = itemId; await openScreen('inventory', true); requestAnimationFrame(() => document.getElementById(`item-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })) }
 async function startDungeon(dungeon: Dungeon) {
   await perform(async () => {
     encounter.value = dungeon.activeRunId ? await api.continueDungeon(dungeon.activeRunId) : await api.startDungeon(dungeon.id)
@@ -206,11 +214,11 @@ onMounted(loadAll)
           <ol><li v-for="step in tutorialSteps" :key="step.label" :class="{ done: step.done }"><i>{{ step.done ? '✓' : '·' }}</i>{{ step.label }}</li></ol>
         </details>
         <WorldScreen v-if="screen === 'world'" :character="character" :locations="locations" :encounter="encounter?.dungeonRunId ? null : encounter" :pending="pending" :message="combatMessage" :events="combatEvents" :recovery-quote="recoveryQuote"
-          @travel="travel" @recover="recover" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
+          @travel="travel" @enter-city="openScreen('city')" @recover="recover" @hunt="hunt" @boss="boss" @act="act" @skill="useSkill" @next="nextBattle" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
         <DungeonScreen v-else-if="screen === 'dungeons'" :dungeons="dungeons" :encounter="encounter" :pending="pending" :message="combatMessage" :events="combatEvents"
           @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
         <InventoryScreen v-else-if="screen === 'inventory'" :items="items" :pending="pending" :highlight-id="highlightedItemId" @equip="equip" @unequip="unequip" @sell="sell" @sell-common="sellCommon" />
-        <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" :talents="talents" :pending="pending" @learn-talent="learnTalent" />
+        <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" :talents="talents" :pending="pending" @learn-talent="learnTalent" @select-specialization="selectSpecialization" @reset-talents="resetTalents" />
         <AdminScreen v-else-if="screen === 'admin' && adminState" :state="adminState" :pending="pending"
           @level="adminLevel" @gold="adminGold" @class="adminClass" @reset-class="adminResetClass" @heal="adminHeal" @reset="adminReset" />
         <CityScreen v-else :character="character" :shop-items="shopItems" :recovery-quote="recoveryQuote" :pending="pending" :message="cityMessage" @recover="recover" @buy="buyShopItem" @leave="openScreen('world')" />
@@ -222,7 +230,6 @@ onMounted(loadAll)
     <nav :class="{ 'with-admin': adminAvailable }">
       <button :class="{ active: screen === 'world' }" @click="openScreen('world')"><b>⌁</b>Мир</button>
       <button :class="{ active: screen === 'dungeons' }" @click="openScreen('dungeons')"><b>⌂</b>Подземелья</button>
-      <button :class="{ active: screen === 'city' }" @click="openScreen('city')"><b>♜</b>Город</button>
       <button :class="{ active: screen === 'inventory' }" @click="openScreen('inventory')"><b>◇</b>Инвентарь</button>
       <button :class="{ active: screen === 'character' }" @click="openScreen('character')"><b>♙</b>Герой</button>
       <button v-if="adminAvailable" :class="{ active: screen === 'admin' }" @click="openScreen('admin')"><b>⚙</b>Проверка</button>

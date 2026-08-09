@@ -4,7 +4,7 @@ import CombatPanel from './CombatPanel.vue'
 
 defineProps<{ character: Character; locations: Location[]; encounter: Encounter | null; pending: boolean; message: string; events: CombatEvent[]; recoveryQuote: RecoveryQuote | null }>()
 const emit = defineEmits<{
-  travel: [location: Location]; hunt: []; boss: []; recover: []; act: [action: CombatAction]
+  travel: [location: Location]; enterCity: []; hunt: []; boss: []; recover: []; act: [action: CombatAction]
   skill: [skillId: string]; next: []; continueDungeon: []; viewLoot: [itemId: string]
 }>()
 </script>
@@ -24,6 +24,7 @@ const emit = defineEmits<{
       </div>
       <span v-if="!location.isUnlocked" class="lock">✧ {{ location.lockedReason || 'Закрыто' }}</span>
       <button v-else-if="!location.isCurrent" :disabled="pending" @click="emit('travel', location)">Отправиться</button>
+      <button v-else-if="location.type === 'City'" :disabled="pending" @click="emit('enterCity')">Войти</button>
       <span v-else class="current-label">Вы здесь</span>
     </article>
 

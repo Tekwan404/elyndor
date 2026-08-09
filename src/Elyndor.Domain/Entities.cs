@@ -27,6 +27,8 @@ public sealed class Character
     public List<ItemInstance> Items { get; set; } = [];
     public List<CharacterLocationProgress> LocationProgress { get; set; } = [];
     public List<CharacterTalent> Talents { get; set; } = [];
+    public CharacterSpecialization? Specialization { get; set; }
+    public bool HasUsedFreeTalentReset { get; set; }
     public Guid Version { get; set; }
 }
 
@@ -110,7 +112,21 @@ public sealed class Encounter
     public Guid? DungeonRunId { get; set; }
     public DungeonRun? DungeonRun { get; set; }
     public List<EncounterSkillCooldown> SkillCooldowns { get; set; } = [];
+    public List<EncounterEffect> Effects { get; set; } = [];
     public Guid Version { get; set; }
+}
+
+public sealed class EncounterEffect
+{
+    public Guid Id { get; set; }
+    public Guid EncounterId { get; set; }
+    public Encounter Encounter { get; set; } = null!;
+    public CombatEffectTarget Target { get; set; }
+    public CombatEffectType Type { get; set; }
+    public int Stacks { get; set; } = 1;
+    public int Potency { get; set; }
+    public int RemainingTurns { get; set; }
+    public required string SourceTalentId { get; set; }
 }
 
 public sealed class SkillTemplate

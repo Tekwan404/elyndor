@@ -23,6 +23,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
     public DbSet<EncounterSkillCooldown> EncounterSkillCooldowns => Set<EncounterSkillCooldown>();
     public DbSet<EconomyOperation> EconomyOperations => Set<EconomyOperation>();
     public DbSet<CharacterTalent> CharacterTalents => Set<CharacterTalent>();
+    public DbSet<EncounterEffect> EncounterEffects => Set<EncounterEffect>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -87,6 +88,12 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
             entity.HasKey(x => new { x.EncounterId, x.SkillTemplateId });
             entity.HasOne(x => x.Encounter).WithMany(x => x.SkillCooldowns).HasForeignKey(x => x.EncounterId);
             entity.HasOne(x => x.SkillTemplate).WithMany(x => x.Cooldowns).HasForeignKey(x => x.SkillTemplateId);
+        });
+        modelBuilder.Entity<EncounterEffect>(entity =>
+        {
+            entity.Property(x => x.SourceTalentId).HasMaxLength(64);
+            entity.HasIndex(x => new { x.EncounterId, x.Target, x.Type });
+            entity.HasOne(x => x.Encounter).WithMany(x => x.Effects).HasForeignKey(x => x.EncounterId);
         });
         modelBuilder.Entity<ItemTemplate>(entity =>
         {

@@ -20,6 +20,7 @@ const emit = defineEmits<{
     <div class="bar-label"><span>Герой</span><span>{{ encounter.characterHealth }} / {{ encounter.characterMaxHealth }}</span></div>
     <div class="health player"><i :style="{ width: encounter.characterHealth / encounter.characterMaxHealth * 100 + '%' }"></i></div>
     <template v-if="encounter.characterMaxMana > 0"><div class="bar-label"><span>Мана</span><span>{{ encounter.characterMana }} / {{ encounter.characterMaxMana }}</span></div><div class="health mana"><i :style="{ width: encounter.characterMana / encounter.characterMaxMana * 100 + '%' }"></i></div></template>
+    <div v-if="encounter.effects.length" class="combat-effects"><span v-for="effect in encounter.effects" :key="`${effect.target}-${effect.type}`" :class="effect.type.toLowerCase()">{{ effect.type === 'Bleed' ? 'Кровотечение' : effect.type === 'Burn' ? 'Горение' : effect.type === 'Stun' ? 'Оглушение' : effect.type === 'Regeneration' ? 'Регенерация' : 'Усиление' }} · {{ effect.stacks }} / {{ effect.remainingTurns }} х.</span></div>
 
     <div class="combat-journal"><strong>Журнал боя</strong><p v-if="events.length === 0">{{ message }}</p><p v-for="(event, index) in events" :key="index" :class="`event-${event.type.toLowerCase()}`">{{ event.text }}</p></div>
     <div v-if="encounter.status === 'Active'" class="combat-actions">

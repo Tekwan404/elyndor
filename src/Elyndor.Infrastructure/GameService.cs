@@ -49,6 +49,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
 
     public async Task<TalentTreeDto> LearnTalentAsync(Guid userId, string talentId, CancellationToken ct)
     {
+        await EnsureNoActiveEncounterAsync(userId, ct);
         var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
             ?? throw new GameRuleException("Персонаж не найден.");
         var definition = TalentCatalog.All.SingleOrDefault(x => x.Id == talentId)
@@ -67,7 +68,76 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         character.CurrentHealth = Math.Min(character.CurrentHealth, stats.MaxHealth);
         character.CurrentMana = Math.Min(character.CurrentMana, stats.MaxMana);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { throw new GameConflictException("Очки талантов уже изменены другим запросом."); }
+        catch (DbUpdateException) { throw new GameConflictException("Очки талантов уже изменены другим запросом."); }
+        return MapTalents(character);
+    }
+
+    public async Task<TalentTreeDto> SelectSpecializationAsync(
+        Guid userId, CharacterSpecialization specialization, CancellationToken ct)
+    {
+        await EnsureNoActiveEncounterAsync(userId, ct);
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        if (character.Specialization is not null) throw new GameConflictException("Специализация уже выбрана. Для смены сбросьте таланты.");
+        var definition = TalentCatalog.Specializations.SingleOrDefault(x => x.Id == specialization)
+            ?? throw new GameRuleException("Специализация не найдена.");
+        if (definition.Class != character.Class) throw new GameRuleException("Эта специализация принадлежит другому классу.");
+        var basePoints = PointsInTree(character, TalentTreeType.Base);
+        if (character.Level < TalentCatalog.SpecializationUnlockLevel)
+            throw new GameRuleException($"Специализация откроется на {TalentCatalog.SpecializationUnlockLevel} уровне.");
+        if (basePoints < TalentCatalog.RequiredBasePointsForSpecialization)
+            throw new GameRuleException($"Вложите ещё {TalentCatalog.RequiredBasePointsForSpecialization - basePoints} очк. в базовое дерево.");
+        character.Specialization = specialization;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw new GameConflictException("Специализация уже выбрана другим запросом."); }
+        return MapTalents(character);
+    }
+
+    public async Task<TalentResetQuoteDto> GetTalentResetQuoteAsync(Guid userId, CancellationToken ct)
+    {
+        var character = await db.Characters.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        return MapResetQuote(character);
+    }
+
+    public async Task<TalentTreeDto> ResetTalentsAsync(Guid userId, ResetTalentsRequest request, CancellationToken ct)
+    {
+        if (request.RequestId == Guid.Empty) throw new GameRuleException("Не указан идентификатор операции.");
+        await EnsureNoActiveEncounterAsync(userId, ct);
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        if (await db.EconomyOperations.AsNoTracking().AnyAsync(
+                x => x.CharacterId == character.Id && x.RequestId == request.RequestId, ct))
+            return MapTalents(character);
+        if (character.Talents.Count == 0 && character.Specialization is null)
+            throw new GameRuleException("Нет изученных талантов для сброса.");
+        var quote = MapResetQuote(character);
+        if (!quote.CanAfford) throw new GameRuleException($"Для сброса требуется {quote.Cost} золота.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (quote.Cost > 0) character.Gold -= quote.Cost;
+        character.HasUsedFreeTalentReset = true;
+        character.Specialization = null;
+        db.CharacterTalents.RemoveRange(character.Talents);
+        character.Talents.Clear();
+        var stats = CalculateStats(character);
+        character.CurrentHealth = Math.Min(character.CurrentHealth, stats.MaxHealth);
+        character.CurrentMana = Math.Min(character.CurrentMana, stats.MaxMana);
+        db.EconomyOperations.Add(new EconomyOperation
+        {
+            Id = Guid.NewGuid(), CharacterId = character.Id, RequestId = request.RequestId,
+            Type = "TalentReset", ItemsAffected = 0, GoldAmount = -quote.Cost, CreatedAt = DateTime.UtcNow
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync(ct);
+            throw new GameConflictException("Сброс талантов уже выполняется. Обновите состояние.");
+        }
         return MapTalents(character);
     }
 
@@ -174,9 +244,13 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             CombatAction.Guard => Math.Max(1, stats.AttackPower * 2 / 3),
             _ => throw new GameRuleException("Неизвестное боевое действие.")
         };
+        attackPower = ApplyTalentDamageModifiers(encounter, stats, attackPower, action.ToString());
         var previousLevel = encounter.Character.Level;
+        var berserkerRisk = action == CombatAction.PowerStrike && HasTalent(encounter.Character, "berserker-5") ? 25 : 0;
         var result = ResolveCombatTurn(encounter, stats, attackPower, encounter.MonsterTemplate.Armor,
-            action == CombatAction.Guard ? 50 : 100, 0, missed);
+            Math.Max(5, (action == CombatAction.Guard ? 50 : 100) + berserkerRisk -
+                TalentValue(encounter.Character, TalentModifierType.IncomingDamageReduction, action.ToString())),
+            TalentValue(encounter.Character, TalentModifierType.HealingPower, action.ToString()), missed, action.ToString());
         if (encounter.Character.Class == CharacterClass.Mage)
             encounter.Character.CurrentMana = Math.Min(stats.MaxMana,
                 encounter.Character.CurrentMana + (action == CombatAction.Guard ? 6 : 3));
@@ -209,8 +283,9 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             throw new GameRuleException("Этот навык принадлежит другому классу.");
         if (encounter.Character.Level < skill.UnlockLevel)
             throw new GameRuleException($"Навык откроется на {skill.UnlockLevel} уровне.");
-        if (encounter.Character.CurrentMana < skill.ManaCost)
-            throw new GameRuleException($"Недостаточно маны: требуется {skill.ManaCost}.");
+        var effectiveManaCost = skill.ManaCost + (HasTalent(encounter.Character, "arcanist-5") ? 4 : 0);
+        if (encounter.Character.CurrentMana < effectiveManaCost)
+            throw new GameRuleException($"Недостаточно маны: требуется {effectiveManaCost}.");
         var cooldown = encounter.SkillCooldowns.SingleOrDefault(x => x.SkillTemplateId == skill.Id);
         if (cooldown is not null && cooldown.AvailableAtTurn > encounter.TurnNumber)
             throw new GameConflictException($"Навык будет доступен через {cooldown.AvailableAtTurn - encounter.TurnNumber} ход.");
@@ -219,6 +294,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         var missed = skill.MissChanceBasisPoints > 0 &&
             random.Next(0, GameRules.BasisPoints) < skill.MissChanceBasisPoints;
         var attackPower = Math.Max(1, stats.AttackPower * skill.DamagePercent / 100);
+        attackPower = ApplyTalentDamageModifiers(encounter, stats, attackPower, skill.Id);
         var effectiveArmor = encounter.MonsterTemplate.Armor * (100 - skill.ArmorPenetrationPercent) / 100;
         if (cooldown is null)
         {
@@ -235,9 +311,16 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         }
 
         var previousLevel = encounter.Character.Level;
-        encounter.Character.CurrentMana -= skill.ManaCost;
+        encounter.Character.CurrentMana -= effectiveManaCost;
+        encounter.Character.CurrentMana = Math.Min(stats.MaxMana, encounter.Character.CurrentMana +
+            TalentValue(encounter.Character, TalentModifierType.ManaRefund, skill.Id));
         var result = ResolveCombatTurn(encounter, stats, attackPower, effectiveArmor,
-            skill.IncomingDamagePercent, skill.HealingPercent, missed);
+            Math.Max(5, skill.IncomingDamagePercent - TalentValue(encounter.Character, TalentModifierType.IncomingDamageReduction, skill.Id)),
+            skill.HealingPercent + TalentValue(encounter.Character, TalentModifierType.HealingPower, skill.Id), missed, skill.Id);
+        var cooldownReduction = TalentValue(encounter.Character, TalentModifierType.CooldownReduction, skill.Id);
+        if (cooldownReduction > 0)
+            foreach (var other in encounter.SkillCooldowns.Where(x => x.SkillTemplateId != skill.Id))
+                other.AvailableAtTurn = Math.Max(encounter.TurnNumber, other.AvailableAtTurn - cooldownReduction);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -444,6 +527,8 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             .Include(x => x.DungeonTemplate).ThenInclude(x => x.Stages).ThenInclude(x => x.MonsterTemplate)
             .ThenInclude(x => x.LootEntries).ThenInclude(x => x.ItemTemplate)
             .Include(x => x.Encounters).ThenInclude(x => x.MonsterTemplate)
+            .Include(x => x.Encounters).ThenInclude(x => x.SkillCooldowns)
+            .Include(x => x.Encounters).ThenInclude(x => x.Effects)
             .SingleOrDefaultAsync(x => x.Id == runId && x.Character.UserId == userId, ct)
             ?? throw new GameRuleException("Прохождение подземелья не найдено.");
         if (run.Status != DungeonRunStatus.Active) throw new GameConflictException("Это прохождение подземелья уже завершено.");
@@ -533,8 +618,10 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             .Include(x => x.Character).ThenInclude(x => x.Stats)
             .Include(x => x.Character).ThenInclude(x => x.Items).ThenInclude(x => x.ItemTemplate)
             .Include(x => x.Character).ThenInclude(x => x.LocationProgress)
+            .Include(x => x.Character).ThenInclude(x => x.Talents)
             .Include(x => x.DungeonRun).ThenInclude(x => x!.DungeonTemplate).ThenInclude(x => x.Stages)
             .Include(x => x.SkillCooldowns)
+            .Include(x => x.Effects)
             .SingleOrDefaultAsync(x => x.Id == encounterId && x.Character.UserId == userId, ct)
             ?? throw new GameRuleException("Сражение не найдено.");
         if (encounter.Status != EncounterStatus.Active)
@@ -544,8 +631,21 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
 
     private (int DamageDealt, int DamageReceived, int HealingReceived, bool Dodged, CombatRewardDto? Reward) ResolveCombatTurn(
         Encounter encounter, CharacterStatsDto stats, int attackPower, int effectiveArmor,
-        int incomingDamagePercent, int healingPercent, bool missed)
+        int incomingDamagePercent, int healingPercent, bool missed, string actionId)
     {
+        TickMonsterDamageEffects(encounter);
+        if (encounter.MonsterHealth == 0)
+        {
+            encounter.TurnNumber++;
+            return (0, 0, 0, false, CompleteVictory(encounter));
+        }
+        var damageBoost = encounter.Effects.FirstOrDefault(x => x.Target == CombatEffectTarget.Character &&
+            x.Type == CombatEffectType.DamageBoost && x.RemainingTurns > 0);
+        if (damageBoost is not null)
+        {
+            attackPower = attackPower * (100 + damageBoost.Potency) / 100;
+            damageBoost.RemainingTurns = 0;
+        }
         var dealt = missed ? 0 : GameRules.CalculateDamage(attackPower, effectiveArmor);
         encounter.MonsterHealth = Math.Max(0, encounter.MonsterHealth - dealt);
         var beforeHealing = encounter.Character.CurrentHealth;
@@ -553,6 +653,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             encounter.Character.CurrentHealth = Math.Min(stats.MaxHealth,
                 encounter.Character.CurrentHealth + stats.MaxHealth * healingPercent / 100);
         var healing = encounter.Character.CurrentHealth - beforeHealing;
+        if (!missed) ApplyTalentEffects(encounter, actionId, attackPower);
         var received = 0;
         var dodged = false;
         CombatRewardDto? reward = null;
@@ -562,14 +663,39 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         }
         else
         {
+            var stunned = encounter.Effects.FirstOrDefault(x => x.Target == CombatEffectTarget.Monster &&
+                x.Type == CombatEffectType.Stun && x.RemainingTurns > 0);
+            if (stunned is not null) stunned.RemainingTurns = 0;
             dodged = stats.DodgeChanceBasisPoints > 0 &&
                 random.Next(0, GameRules.BasisPoints) >= GameRules.BasisPoints - stats.DodgeChanceBasisPoints;
-            if (!dodged)
+            if (!dodged && stunned is null)
             {
                 received = GameRules.CalculateDamage(encounter.MonsterTemplate.AttackPower, stats.Armor);
                 received = Math.Max(1, received * incomingDamagePercent / 100);
-                encounter.Character.CurrentHealth = Math.Max(0, encounter.Character.CurrentHealth - received);
+                var remaining = encounter.Character.CurrentHealth - received;
+                if (remaining <= 0 && TalentValue(encounter.Character, TalentModifierType.PreventLethalDamage) > 0 &&
+                    !encounter.Effects.Any(x => x.Type == CombatEffectType.DeathWard))
+                {
+                    encounter.Character.CurrentHealth = 1;
+                    var deathWard = new EncounterEffect { Id = Guid.NewGuid(), EncounterId = encounter.Id,
+                        Target = CombatEffectTarget.Character, Type = CombatEffectType.DeathWard, Stacks = 1,
+                        Potency = 0, RemainingTurns = 0, SourceTalentId = "death-ward-consumed" };
+                    encounter.Effects.Add(deathWard);
+                    db.EncounterEffects.Add(deathWard);
+                    AddOrRefreshEffect(encounter, CombatEffectTarget.Character, CombatEffectType.Regeneration, 1, 5, 2, "death-ward");
+                }
+                else encounter.Character.CurrentHealth = Math.Max(0, remaining);
             }
+            if (dodged)
+            {
+                var regeneration = TalentValue(encounter.Character, TalentModifierType.OnDodgeRegeneration);
+                if (regeneration > 0) AddOrRefreshEffect(encounter, CombatEffectTarget.Character,
+                    CombatEffectType.Regeneration, 1, regeneration, 2, "dodge-regeneration");
+                var boost = TalentValue(encounter.Character, TalentModifierType.OnDodgeDamage);
+                if (boost > 0) AddOrRefreshEffect(encounter, CombatEffectTarget.Character,
+                    CombatEffectType.DamageBoost, 1, boost, 1, "dodge-damage");
+            }
+            healing += TickRegeneration(encounter, stats.MaxHealth);
             if (encounter.Character.CurrentHealth == 0)
             {
                 encounter.Status = EncounterStatus.Lost;
@@ -580,6 +706,110 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         encounter.TurnNumber++;
         return (dealt, received, healing, dodged, reward);
     }
+
+    private void ApplyTalentEffects(Encounter encounter, string actionId, int attackPower)
+    {
+        var character = encounter.Character;
+        var statusPower = 100 + TalentValue(character, TalentModifierType.StatusPower);
+        var durationBonus = TalentValue(character, TalentModifierType.StatusDuration);
+        var maxStacks = 3 + TalentValue(character, TalentModifierType.MaxStatusStacks);
+        var bleed = TalentValue(character, TalentModifierType.ApplyBleed, actionId);
+        if (bleed > 0)
+            AddOrRefreshEffect(encounter, CombatEffectTarget.Monster, CombatEffectType.Bleed, maxStacks,
+                Math.Max(1, attackPower * bleed * statusPower / 10_000), 3 + durationBonus, "talent-bleed");
+        var burn = TalentValue(character, TalentModifierType.ApplyBurn, actionId);
+        if (burn > 0)
+            AddOrRefreshEffect(encounter, CombatEffectTarget.Monster, CombatEffectType.Burn, 4,
+                Math.Max(1, attackPower * burn * statusPower / 10_000), 2 + durationBonus, "talent-burn");
+        var stunChance = TalentValue(character, TalentModifierType.StunChance, actionId);
+        if (encounter.MonsterTemplate.Rank is MonsterRank.Boss or MonsterRank.DungeonBoss) stunChance /= 2;
+        if (stunChance > 0 && random.Next(0, GameRules.BasisPoints) < Math.Min(GameRules.BasisPoints, stunChance))
+            AddOrRefreshEffect(encounter, CombatEffectTarget.Monster, CombatEffectType.Stun, 1, 0, 1, "talent-stun");
+        var regeneration = TalentValue(character, TalentModifierType.Regeneration, actionId);
+        if (regeneration > 0 && TalentValue(character, TalentModifierType.DisableRegeneration) == 0)
+            AddOrRefreshEffect(encounter, CombatEffectTarget.Character, CombatEffectType.Regeneration, 1,
+                regeneration, 2, "talent-regeneration");
+        var actionBoost = TalentValue(character, TalentModifierType.OnDodgeDamage, actionId);
+        if (actionBoost > 0)
+            AddOrRefreshEffect(encounter, CombatEffectTarget.Character, CombatEffectType.DamageBoost, 1,
+                actionBoost, 1, "action-damage-boost");
+    }
+
+    private static int ApplyTalentDamageModifiers(
+        Encounter encounter, CharacterStatsDto stats, int attackPower, string actionId)
+    {
+        attackPower = attackPower * (100 + TalentValue(encounter.Character, TalentModifierType.SkillDamagePercent, actionId)) / 100;
+        if (HasEffect(encounter, CombatEffectTarget.Monster, CombatEffectType.Bleed))
+            attackPower = attackPower * (100 + TalentValue(encounter.Character, TalentModifierType.DamageAgainstBleed)) / 100;
+        if (HasEffect(encounter, CombatEffectTarget.Monster, CombatEffectType.Burn))
+            attackPower = attackPower * (100 + TalentValue(encounter.Character, TalentModifierType.DamageAgainstBurn)) / 100;
+        if (encounter.Character.CurrentHealth * 2 < stats.MaxHealth)
+            attackPower = attackPower * (100 + TalentValue(encounter.Character, TalentModifierType.LowHealthDamage)) / 100;
+        if (encounter.MonsterHealth * 100 <= encounter.MonsterTemplate.MaxHealth * 35)
+            attackPower = attackPower * (100 + TalentValue(encounter.Character, TalentModifierType.ExecuteDamage)) / 100;
+        return Math.Max(1, attackPower);
+    }
+
+    private static void TickMonsterDamageEffects(Encounter encounter)
+    {
+        foreach (var effect in encounter.Effects.Where(x => x.Target == CombatEffectTarget.Monster &&
+                     x.Type is CombatEffectType.Bleed or CombatEffectType.Burn && x.RemainingTurns > 0))
+        {
+            encounter.MonsterHealth = Math.Max(0, encounter.MonsterHealth - effect.Potency * effect.Stacks);
+            effect.RemainingTurns--;
+        }
+    }
+
+    private static int TickRegeneration(Encounter encounter, int maxHealth)
+    {
+        if (TalentValue(encounter.Character, TalentModifierType.DisableRegeneration) > 0 &&
+            encounter.Character.CurrentHealth * 100 <= maxHealth * 35) return 0;
+        var healingPower = 100 + TalentValue(encounter.Character, TalentModifierType.HealingPower);
+        var healed = 0;
+        foreach (var effect in encounter.Effects.Where(x => x.Target == CombatEffectTarget.Character &&
+                     x.Type == CombatEffectType.Regeneration && x.RemainingTurns > 0))
+        {
+            var before = encounter.Character.CurrentHealth;
+            encounter.Character.CurrentHealth = Math.Min(maxHealth,
+                encounter.Character.CurrentHealth + maxHealth * effect.Potency * healingPower / 10_000);
+            healed += encounter.Character.CurrentHealth - before;
+            effect.RemainingTurns--;
+        }
+        return healed;
+    }
+
+    private void AddOrRefreshEffect(Encounter encounter, CombatEffectTarget target, CombatEffectType type,
+        int maxStacks, int potency, int duration, string source)
+    {
+        var effect = encounter.Effects.FirstOrDefault(x => x.Target == target && x.Type == type && x.RemainingTurns > 0);
+        if (effect is null)
+        {
+            var created = new EncounterEffect
+            {
+                Id = Guid.NewGuid(), EncounterId = encounter.Id, Target = target, Type = type,
+                Stacks = 1, Potency = potency, RemainingTurns = duration, SourceTalentId = source
+            };
+            encounter.Effects.Add(created);
+            db.EncounterEffects.Add(created);
+            return;
+        }
+        effect.Stacks = Math.Min(maxStacks, effect.Stacks + 1);
+        effect.Potency = Math.Max(effect.Potency, potency);
+        effect.RemainingTurns = Math.Max(effect.RemainingTurns, duration);
+    }
+
+    private static bool HasEffect(Encounter encounter, CombatEffectTarget target, CombatEffectType type) =>
+        encounter.Effects.Any(x => x.Target == target && x.Type == type && x.RemainingTurns > 0);
+
+    private static int TalentValue(Character character, TalentModifierType type, string? actionId = null) =>
+        TalentCatalog.All.Where(x => x.Class == character.Class && x.Modifier.Type == type &&
+                (x.Modifier.SkillId is null || string.Equals(x.Modifier.SkillId, actionId, StringComparison.OrdinalIgnoreCase)))
+            .Join(character.Talents, x => x.Id, x => x.TalentId,
+                (definition, talent) => definition.Modifier.Value * talent.Rank)
+            .Sum();
+
+    private static bool HasTalent(Character character, string talentId) =>
+        character.Talents.Any(x => x.TalentId == talentId && x.Rank > 0);
 
     private async Task<Character> GetReadyCharacterAsync(Guid userId, CancellationToken ct)
     {
@@ -614,6 +844,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         .Include(x => x.Character).ThenInclude(x => x.Items).ThenInclude(x => x.ItemTemplate)
         .Include(x => x.Character).ThenInclude(x => x.Talents)
         .Include(x => x.SkillCooldowns)
+        .Include(x => x.Effects)
         .SingleOrDefaultAsync(x => x.CharacterId == characterId && x.Status == EncounterStatus.Active, ct);
 
     private async Task EnsureNoActiveEncounterAsync(Guid userId, CancellationToken ct)
@@ -641,9 +872,9 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
     private static CharacterStatsDto CalculateStats(Character character)
     {
         var gear = character.Items.Where(x => x.IsEquipped).ToList();
-        var bonuses = TalentCatalog.All.Where(x => x.Class == character.Class)
+        var bonuses = TalentCatalog.All.Where(x => x.Class == character.Class && x.StatEffect is not null)
             .Join(character.Talents, x => x.Id, x => x.TalentId, (definition, talent) =>
-                (definition.Effect, Value: definition.ValuePerRank * talent.Rank))
+                (Effect: definition.StatEffect!.Value, Value: definition.StatValuePerRank * talent.Rank))
             .GroupBy(x => x.Effect).ToDictionary(x => x.Key, x => x.Sum(v => v.Value));
         int Bonus(TalentEffectType effect) => bonuses.GetValueOrDefault(effect);
         var strength = character.Stats.Strength + Bonus(TalentEffectType.Strength);
@@ -660,6 +891,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         var baseHealth = 20 + vitality * 5 + (character.Level - 1) * 4;
         var maxMana = character.Class == CharacterClass.Mage ? 30 + intelligence * 5 : 0;
         var dodge = Math.Min(3_500, dexterity * 40 + Bonus(TalentEffectType.DodgeChance));
+        dodge = Math.Min(3_500, dodge + TalentValue(character, TalentModifierType.DodgeChance));
         return new CharacterStatsDto(strength, dexterity, intelligence, vitality,
             primary + gear.Sum(x => x.AttackPower) + Bonus(TalentEffectType.AttackPower),
             gear.Sum(x => x.Armor) + Bonus(TalentEffectType.Armor),
@@ -675,14 +907,26 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         {
             var rank = character.Talents.SingleOrDefault(x => x.TalentId == definition.Id)?.Rank ?? 0;
             var reason = GetTalentLockReason(character, definition, rank);
-            return new TalentNodeDto(definition.Id, definition.Branch, definition.BranchDescription,
-                definition.Name, definition.Description, definition.Icon, definition.Tier, definition.Column,
-                rank, definition.MaxRank, definition.Kind, definition.RequiredSecondaryPoints, reason is null, reason);
+            return new TalentNodeDto(definition.Id, definition.Name, definition.Description, definition.Icon,
+                definition.TreeType, definition.Specialization, definition.Kind, definition.Tier, definition.Column,
+                rank, definition.MaxRank, definition.RequiredPointsInTree, definition.RequiredTalentIds,
+                definition.RequiredAnyTalentIds, definition.ChoiceGroup, reason is null, reason);
         }).ToList();
-        var secondaryIds = TalentCatalog.All.Where(x => x.Class == character.Class && x.Kind == TalentKind.Secondary)
-            .Select(x => x.Id).ToHashSet();
-        var secondaryPoints = character.Talents.Where(x => secondaryIds.Contains(x.TalentId)).Sum(x => x.Rank);
-        return new TalentTreeDto(total, spent, secondaryPoints, Math.Max(0, total - spent), nodes);
+        var basePoints = PointsInTree(character, TalentTreeType.Base);
+        var specializationPoints = PointsInTree(character, TalentTreeType.Specialization);
+        var canChoose = character.Specialization is null && character.Level >= TalentCatalog.SpecializationUnlockLevel &&
+            basePoints >= TalentCatalog.RequiredBasePointsForSpecialization;
+        var options = TalentCatalog.Specializations.Where(x => x.Class == character.Class).Select(x =>
+        {
+            var reason = character.Specialization is not null ? "Специализация уже выбрана."
+                : character.Level < TalentCatalog.SpecializationUnlockLevel ? $"Требуется {TalentCatalog.SpecializationUnlockLevel} уровень."
+                : basePoints < TalentCatalog.RequiredBasePointsForSpecialization ? $"Нужно {TalentCatalog.RequiredBasePointsForSpecialization} очков в базовом дереве."
+                : null;
+            return new SpecializationOptionDto(x.Id, x.Name, x.Description, x.Icon, reason is null, reason);
+        }).ToList();
+        return new TalentTreeDto(total, spent, basePoints, specializationPoints, Math.Max(0, total - spent),
+            character.Specialization, canChoose, TalentCatalog.SpecializationUnlockLevel, options,
+            MapResetQuote(character), nodes);
     }
 
     private static string? GetTalentLockReason(Character character, TalentDefinition definition, int rank)
@@ -690,18 +934,45 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         if (rank >= definition.MaxRank) return "Достигнут максимальный ранг.";
         var spent = character.Talents.Sum(x => x.Rank);
         if (spent >= Math.Max(0, character.Level - 1)) return "Нет свободных очков талантов.";
-        var secondaryIds = TalentCatalog.All.Where(x => x.Class == character.Class && x.Kind == TalentKind.Secondary)
-            .Select(x => x.Id).ToHashSet();
-        var secondaryPoints = character.Talents.Where(x => secondaryIds.Contains(x.TalentId)).Sum(x => x.Rank);
-        if (secondaryPoints < definition.RequiredSecondaryPoints)
-            return $"Вложите ещё {definition.RequiredSecondaryPoints - secondaryPoints} очк. во второстепенные таланты.";
-        if (definition.RequiredTalentId is not null)
+        if (definition.TreeType == TalentTreeType.Specialization)
         {
-            var required = TalentCatalog.Get(definition.RequiredTalentId);
-            var requiredRank = character.Talents.SingleOrDefault(x => x.TalentId == required.Id)?.Rank ?? 0;
+            if (character.Specialization is null) return $"Сначала выберите специализацию на {TalentCatalog.SpecializationUnlockLevel} уровне.";
+            if (character.Specialization != definition.Specialization) return "Талант принадлежит другой специализации.";
+        }
+        var treePoints = PointsInTree(character, definition.TreeType);
+        if (treePoints < definition.RequiredPointsInTree)
+            return $"Вложите ещё {definition.RequiredPointsInTree - treePoints} очк. в это дерево.";
+        foreach (var id in definition.RequiredTalentIds)
+        {
+            var required = TalentCatalog.Get(id);
+            var requiredRank = character.Talents.SingleOrDefault(x => x.TalentId == id)?.Rank ?? 0;
             if (requiredRank < required.MaxRank) return $"Сначала полностью изучите «{required.Name}».";
         }
+        if (definition.RequiredAnyTalentIds.Count > 0 && !definition.RequiredAnyTalentIds.Any(id =>
+                (character.Talents.SingleOrDefault(x => x.TalentId == id)?.Rank ?? 0) > 0))
+            return "Сначала изучите один из связанных талантов предыдущей ступени.";
+        if (definition.ChoiceGroup is not null)
+        {
+            var chosenIds = TalentCatalog.All.Where(x => x.ChoiceGroup == definition.ChoiceGroup && x.Id != definition.Id)
+                .Select(x => x.Id).ToHashSet();
+            if (character.Talents.Any(x => chosenIds.Contains(x.TalentId) && x.Rank > 0))
+                return "Уже выбран взаимоисключающий талант.";
+        }
         return null;
+    }
+
+    private static int PointsInTree(Character character, TalentTreeType treeType)
+    {
+        var ids = TalentCatalog.All.Where(x => x.Class == character.Class && x.TreeType == treeType)
+            .Select(x => x.Id).ToHashSet();
+        return character.Talents.Where(x => ids.Contains(x.TalentId)).Sum(x => x.Rank);
+    }
+
+    private static TalentResetQuoteDto MapResetQuote(Character character)
+    {
+        var isFree = !character.HasUsedFreeTalentReset;
+        var cost = isFree ? 0 : 250 + character.Level * 50;
+        return new TalentResetQuoteDto(isFree, cost, character.Gold >= cost);
     }
 
     private static ItemDto MapItem(ItemInstance item, Character? character = null)
@@ -727,6 +998,13 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         if (result.HealingReceived > 0) events.Add(new(CombatEventType.Healing, $"Восстановлено {result.HealingReceived} здоровья.", result.HealingReceived));
         if (result.DamageReceived > 0) events.Add(new(CombatEventType.IncomingDamage, $"Получено {result.DamageReceived} урона.", result.DamageReceived));
         if (result.Dodged) events.Add(new(CombatEventType.Effect, "Ответный удар противника не достиг цели: уклонение."));
+        foreach (var effect in encounter.Effects.Where(x => x.RemainingTurns > 0))
+        {
+            var name = effect.Type switch { CombatEffectType.Bleed => "Кровотечение", CombatEffectType.Burn => "Горение",
+                CombatEffectType.Stun => "Оглушение", CombatEffectType.Regeneration => "Регенерация",
+                CombatEffectType.DamageBoost => "Усиление", _ => "Эффект" };
+            events.Add(new(CombatEventType.Effect, $"{name}: {effect.Stacks} стак., {effect.RemainingTurns} ход."));
+        }
         if (encounter.Status == EncounterStatus.Won)
         {
             events.Add(new(CombatEventType.Victory, $"{encounter.MonsterTemplate.Name} повержен."));
@@ -757,13 +1035,15 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
                 .SingleOrDefault(x => x.SkillTemplateId == skill.Id)?.AvailableAtTurn ?? encounter.TurnNumber;
             return new SkillDto(skill.Id, skill.Class, skill.Name, skill.Description, skill.Icon,
                 skill.UnlockLevel, encounter.Character.IsClassSelected && encounter.Character.Level >= skill.UnlockLevel,
-                skill.CooldownTurns, Math.Max(0, availableAt - encounter.TurnNumber), skill.ManaCost,
+                skill.CooldownTurns, Math.Max(0, availableAt - encounter.TurnNumber),
+                skill.ManaCost + (HasTalent(encounter.Character, "arcanist-5") ? 4 : 0),
                 encounter.Character.Level < skill.UnlockLevel ? $"Требуется {skill.UnlockLevel} уровень." : null);
         }).ToList();
         return new EncounterDto(encounter.Id, encounter.MonsterTemplate.Name, encounter.MonsterTemplate.Description,
             encounter.MonsterTemplate.Rank, encounter.MonsterHealth, encounter.MonsterTemplate.MaxHealth,
             encounter.Character.CurrentHealth, stats.MaxHealth, encounter.Character.CurrentMana, stats.MaxMana,
             encounter.Status, encounter.DungeonRunId,
-            encounter.TurnNumber, skills, reward);
+            encounter.TurnNumber, skills, encounter.Effects.Where(x => x.RemainingTurns > 0)
+                .Select(x => new CombatStatusDto(x.Target, x.Type, x.Stacks, x.RemainingTurns)).ToList(), reward);
     }
 }

@@ -30,7 +30,8 @@ public sealed record EncounterDto(
     Guid Id, string MonsterName, string MonsterDescription, MonsterRank MonsterRank,
     int MonsterHealth, int MonsterMaxHealth, int CharacterHealth, int CharacterMaxHealth, int CharacterMana, int CharacterMaxMana,
     EncounterStatus Status, Guid? DungeonRunId, int TurnNumber,
-    IReadOnlyList<SkillDto> Skills, CombatRewardDto? Reward = null);
+    IReadOnlyList<SkillDto> Skills, IReadOnlyList<CombatStatusDto> Effects, CombatRewardDto? Reward = null);
+public sealed record CombatStatusDto(CombatEffectTarget Target, CombatEffectType Type, int Stacks, int RemainingTurns);
 
 public sealed record CombatRewardDto(int Experience, int Gold, ItemDto? Item);
 
@@ -48,11 +49,20 @@ public sealed record CombatEventDto(CombatEventType Type, string Text, int? Valu
 public sealed record SellItemsRequest(Guid RequestId, IReadOnlyList<Guid>? ItemIds = null);
 public sealed record EconomyResultDto(long Gold, long GoldChanged, int ItemsAffected, bool WasAlreadyProcessed);
 public sealed record RecoveryQuoteDto(int MissingHealth, int Cost, bool CanAfford);
-public sealed record TalentNodeDto(string Id, string Branch, string BranchDescription, string Name,
-    string Description, string Icon, int Tier, int Column, int Rank, int MaxRank, TalentKind Kind,
-    int RequiredSecondaryPoints, bool CanLearn, string? LockedReason);
-public sealed record TalentTreeDto(int TotalPoints, int SpentPoints, int SecondaryPoints, int AvailablePoints,
-    IReadOnlyList<TalentNodeDto> Talents);
+public sealed record TalentNodeDto(string Id, string Name, string Description, string Icon,
+    TalentTreeType TreeType, CharacterSpecialization? Specialization, TalentKind Kind,
+    int Tier, int Column, int Rank, int MaxRank, int RequiredPointsInTree,
+    IReadOnlyList<string> RequiredTalentIds, IReadOnlyList<string> RequiredAnyTalentIds,
+    string? ChoiceGroup, bool CanLearn, string? LockedReason);
+public sealed record SpecializationOptionDto(CharacterSpecialization Id, string Name, string Description,
+    string Icon, bool CanSelect, string? LockedReason);
+public sealed record TalentResetQuoteDto(bool IsFree, int Cost, bool CanAfford);
+public sealed record TalentTreeDto(int TotalPoints, int SpentPoints, int BasePoints, int SpecializationPoints,
+    int AvailablePoints, CharacterSpecialization? Specialization, bool CanChooseSpecialization,
+    int SpecializationUnlockLevel, IReadOnlyList<SpecializationOptionDto> Specializations,
+    TalentResetQuoteDto Reset, IReadOnlyList<TalentNodeDto> Talents);
+public sealed record SelectSpecializationRequest(CharacterSpecialization Specialization);
+public sealed record ResetTalentsRequest(Guid RequestId);
 public sealed record ShopItemDto(
     string Id, string Name, string Description, EquipmentSlot Slot,
     int AttackPower, int Armor, int Health, int Price);
@@ -71,6 +81,9 @@ public interface IGameService
     Task<IReadOnlyList<SkillDto>> GetSkillsAsync(Guid userId, CancellationToken cancellationToken);
     Task<TalentTreeDto> GetTalentsAsync(Guid userId, CancellationToken cancellationToken);
     Task<TalentTreeDto> LearnTalentAsync(Guid userId, string talentId, CancellationToken cancellationToken);
+    Task<TalentTreeDto> SelectSpecializationAsync(Guid userId, CharacterSpecialization specialization, CancellationToken cancellationToken);
+    Task<TalentResetQuoteDto> GetTalentResetQuoteAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TalentTreeDto> ResetTalentsAsync(Guid userId, ResetTalentsRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<LocationDto>> GetWorldAsync(Guid userId, CancellationToken cancellationToken);
     Task<CharacterDto> TravelAsync(Guid userId, string locationId, CancellationToken cancellationToken);
     Task<CharacterDto> RecoverAsync(Guid userId, CancellationToken cancellationToken);

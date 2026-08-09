@@ -20,6 +20,12 @@ public static class Endpoints
             game.GetTalentsAsync(user.UserId, ct));
         api.MapPost("/talents/{talentId}", (string talentId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.LearnTalentAsync(user.UserId, talentId, ct));
+        api.MapPost("/talents/specialization", (SelectSpecializationRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.SelectSpecializationAsync(user.UserId, request.Specialization, ct));
+        api.MapGet("/talents/reset-quote", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.GetTalentResetQuoteAsync(user.UserId, ct));
+        api.MapPost("/talents/reset", (ResetTalentsRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.ResetTalentsAsync(user.UserId, request, ct));
 
         var world = api.MapGroup("/world");
         world.MapGet("/locations", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
