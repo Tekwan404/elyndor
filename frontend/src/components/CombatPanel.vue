@@ -19,6 +19,7 @@ const emit = defineEmits<{
     <div class="health enemy"><i :style="{ width: encounter.monsterHealth / encounter.monsterMaxHealth * 100 + '%' }"></i></div>
     <div class="bar-label"><span>Герой</span><span>{{ encounter.characterHealth }} / {{ encounter.characterMaxHealth }}</span></div>
     <div class="health player"><i :style="{ width: encounter.characterHealth / encounter.characterMaxHealth * 100 + '%' }"></i></div>
+    <template v-if="encounter.characterMaxMana > 0"><div class="bar-label"><span>Мана</span><span>{{ encounter.characterMana }} / {{ encounter.characterMaxMana }}</span></div><div class="health mana"><i :style="{ width: encounter.characterMana / encounter.characterMaxMana * 100 + '%' }"></i></div></template>
 
     <div class="combat-journal"><strong>Журнал боя</strong><p v-if="events.length === 0">{{ message }}</p><p v-for="(event, index) in events" :key="index" :class="`event-${event.type.toLowerCase()}`">{{ event.text }}</p></div>
     <div v-if="encounter.status === 'Active'" class="combat-actions">
@@ -27,12 +28,12 @@ const emit = defineEmits<{
       <button :disabled="pending" @click="emit('act', 'Guard')"><b>◈</b>Защита<small>Входящий урон пополам</small></button>
     </div>
     <div v-if="encounter.status === 'Active'" class="skill-actions">
-      <button v-for="skill in encounter.skills" :key="skill.id" :disabled="pending || !skill.isUnlocked || skill.remainingCooldown > 0"
+      <button v-for="skill in encounter.skills" :key="skill.id" :disabled="pending || !skill.isUnlocked || skill.remainingCooldown > 0 || skill.manaCost > encounter.characterMana"
         :class="{ locked: !skill.isUnlocked }" @click="emit('skill', skill.id)">
         <b>{{ skill.icon }}</b><span>{{ skill.name }}</span>
         <small v-if="!skill.isUnlocked">{{ skill.lockedReason || `Ур. ${skill.unlockLevel}` }}</small>
         <small v-else-if="skill.remainingCooldown">Через {{ skill.remainingCooldown }} ход.</small>
-        <small v-else>{{ skill.cooldownTurns }} ход. перезарядки</small>
+        <small v-else>{{ skill.cooldownTurns }} ход. · <template v-if="skill.manaCost">{{ skill.manaCost }} маны</template></small>
       </button>
     </div>
     <div v-else-if="encounter.status === 'Won'" class="victory">

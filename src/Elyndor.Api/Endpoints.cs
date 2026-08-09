@@ -16,6 +16,10 @@ public static class Endpoints
             game.SelectClassAsync(user.UserId, request.Class, ct));
         api.MapGet("/skills", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.GetSkillsAsync(user.UserId, ct));
+        api.MapGet("/talents", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.GetTalentsAsync(user.UserId, ct));
+        api.MapPost("/talents/{talentId}", (string talentId, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.LearnTalentAsync(user.UserId, talentId, ct));
 
         var world = api.MapGroup("/world");
         world.MapGet("/locations", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>

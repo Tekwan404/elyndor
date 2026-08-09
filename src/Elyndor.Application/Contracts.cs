@@ -4,7 +4,7 @@ namespace Elyndor.Application;
 
 public sealed record CharacterDto(
     Guid Id, string Name, CharacterClass Class, int Level, long Experience,
-    long ExperienceToNextLevel, long Gold, int CurrentHealth, string LocationId,
+    long ExperienceToNextLevel, long Gold, int CurrentHealth, int CurrentMana, string LocationId,
     bool IsClassSelected, CharacterStatsDto Stats);
 
 public sealed record ClassOptionDto(
@@ -15,11 +15,11 @@ public sealed record SelectClassRequest(CharacterClass Class);
 
 public sealed record SkillDto(
     string Id, CharacterClass Class, string Name, string Description, string Icon,
-    int UnlockLevel, bool IsUnlocked, int CooldownTurns, int RemainingCooldown, string? LockedReason = null);
+    int UnlockLevel, bool IsUnlocked, int CooldownTurns, int RemainingCooldown, int ManaCost, string? LockedReason = null);
 
 public sealed record CharacterStatsDto(
     int Strength, int Dexterity, int Intelligence, int Vitality,
-    int AttackPower, int Armor, int MaxHealth);
+    int AttackPower, int Armor, int MaxHealth, int MaxMana, int DodgeChanceBasisPoints);
 
 public sealed record LocationDto(
     string Id, string Name, string Description, LocationType Type,
@@ -28,7 +28,7 @@ public sealed record LocationDto(
 
 public sealed record EncounterDto(
     Guid Id, string MonsterName, string MonsterDescription, MonsterRank MonsterRank,
-    int MonsterHealth, int MonsterMaxHealth, int CharacterHealth, int CharacterMaxHealth,
+    int MonsterHealth, int MonsterMaxHealth, int CharacterHealth, int CharacterMaxHealth, int CharacterMana, int CharacterMaxMana,
     EncounterStatus Status, Guid? DungeonRunId, int TurnNumber,
     IReadOnlyList<SkillDto> Skills, CombatRewardDto? Reward = null);
 
@@ -40,7 +40,7 @@ public sealed record ItemDto(
     int AttackDelta, int ArmorDelta, int HealthDelta);
 
 public sealed record CombatActionResultDto(
-    int DamageDealt, int DamageReceived, int HealingReceived, bool PowerStrikeMissed,
+    int DamageDealt, int DamageReceived, int HealingReceived, bool PowerStrikeMissed, bool Dodged,
     EncounterDto Encounter, IReadOnlyList<CombatEventDto> Events);
 
 public sealed record CombatEventDto(CombatEventType Type, string Text, int? Value = null);
@@ -48,6 +48,10 @@ public sealed record CombatEventDto(CombatEventType Type, string Text, int? Valu
 public sealed record SellItemsRequest(Guid RequestId, IReadOnlyList<Guid>? ItemIds = null);
 public sealed record EconomyResultDto(long Gold, long GoldChanged, int ItemsAffected, bool WasAlreadyProcessed);
 public sealed record RecoveryQuoteDto(int MissingHealth, int Cost, bool CanAfford);
+public sealed record TalentNodeDto(string Id, string Branch, string BranchDescription, string Name,
+    string Description, string Icon, int Tier, int Column, int Rank, int MaxRank, bool CanLearn,
+    string? LockedReason);
+public sealed record TalentTreeDto(int TotalPoints, int SpentPoints, int AvailablePoints, IReadOnlyList<TalentNodeDto> Talents);
 public sealed record ShopItemDto(
     string Id, string Name, string Description, EquipmentSlot Slot,
     int AttackPower, int Armor, int Health, int Price);
@@ -64,6 +68,8 @@ public interface IGameService
     Task<IReadOnlyList<ClassOptionDto>> GetClassesAsync(CancellationToken cancellationToken);
     Task<CharacterDto> SelectClassAsync(Guid userId, CharacterClass characterClass, CancellationToken cancellationToken);
     Task<IReadOnlyList<SkillDto>> GetSkillsAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TalentTreeDto> GetTalentsAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TalentTreeDto> LearnTalentAsync(Guid userId, string talentId, CancellationToken cancellationToken);
     Task<IReadOnlyList<LocationDto>> GetWorldAsync(Guid userId, CancellationToken cancellationToken);
     Task<CharacterDto> TravelAsync(Guid userId, string locationId, CancellationToken cancellationToken);
     Task<CharacterDto> RecoverAsync(Guid userId, CancellationToken cancellationToken);

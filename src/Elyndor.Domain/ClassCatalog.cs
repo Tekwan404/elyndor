@@ -26,5 +26,6 @@ public static class ClassCatalog
         character.Stats.Intelligence = definition.Intelligence;
         character.Stats.Vitality = definition.Vitality;
         character.CurrentHealth = GameRules.CalculateMaxHealth(character.Stats, character.Level);
+        character.CurrentMana = characterClass == CharacterClass.Mage ? 30 + definition.Intelligence * 5 : 0;
     }
 }

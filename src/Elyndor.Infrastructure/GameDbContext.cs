@@ -22,6 +22,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
     public DbSet<SkillTemplate> SkillTemplates => Set<SkillTemplate>();
     public DbSet<EncounterSkillCooldown> EncounterSkillCooldowns => Set<EncounterSkillCooldown>();
     public DbSet<EconomyOperation> EconomyOperations => Set<EconomyOperation>();
+    public DbSet<CharacterTalent> CharacterTalents => Set<CharacterTalent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,6 +40,12 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options) : DbC
             entity.HasOne(x => x.Stats).WithOne(x => x.Character).HasForeignKey<CharacterStats>(x => x.CharacterId);
         });
         modelBuilder.Entity<CharacterStats>().HasKey(x => x.CharacterId);
+        modelBuilder.Entity<CharacterTalent>(entity =>
+        {
+            entity.HasKey(x => new { x.CharacterId, x.TalentId });
+            entity.Property(x => x.TalentId).HasMaxLength(64);
+            entity.HasOne(x => x.Character).WithMany(x => x.Talents).HasForeignKey(x => x.CharacterId);
+        });
         modelBuilder.Entity<Location>(entity =>
         {
             entity.Property(x => x.Id).HasMaxLength(64);

@@ -11,3 +11,4 @@ public enum CombatAction { BasicAttack, PowerStrike, Guard }
 public enum DungeonRunStatus { Active, Completed, Failed }
 public enum DungeonAvailability { Locked, Available, Active, Failed, Completed }
 public enum CombatEventType { Action, Damage, IncomingDamage, Miss, Healing, Effect, LevelUp, Reward, Loot, Victory, Defeat }
+public enum TalentEffectType { Strength, Dexterity, Intelligence, Vitality, AttackPower, Armor, MaxHealth, MaxMana, DodgeChance }

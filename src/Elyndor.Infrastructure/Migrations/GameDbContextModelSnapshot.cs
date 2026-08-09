@@ -36,6 +36,9 @@ namespace Elyndor.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(50);
 
+                    b.Property<int>("CurrentMana")
+                        .HasColumnType("integer");
+
                     b.Property<long>("Experience")
                         .HasColumnType("bigint");
 
@@ -115,6 +118,23 @@ namespace Elyndor.Infrastructure.Migrations
                     b.HasKey("CharacterId");
 
                     b.ToTable("CharacterStats");
+                });
+
+            modelBuilder.Entity("Elyndor.Domain.CharacterTalent", b =>
+                {
+                    b.Property<Guid>("CharacterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TalentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CharacterId", "TalentId");
+
+                    b.ToTable("CharacterTalents");
                 });
 
             modelBuilder.Entity("Elyndor.Domain.DungeonRun", b =>
@@ -1858,6 +1878,9 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Property<int>("IncomingDamagePercent")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ManaCost")
+                        .HasColumnType("integer");
+
                     b.Property<int>("MissChanceBasisPoints")
                         .HasColumnType("integer");
 
@@ -1891,6 +1914,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "⚔",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Рассекающий удар",
                             SortOrder = 1,
@@ -1907,6 +1931,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "◈",
                             IncomingDamagePercent = 40,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Стена щитов",
                             SortOrder = 2,
@@ -1923,6 +1948,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "✦",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Раскол брони",
                             SortOrder = 3,
@@ -1939,6 +1965,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 20,
                             Icon = "✚",
                             IncomingDamagePercent = 80,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Второе дыхание",
                             SortOrder = 4,
@@ -1955,6 +1982,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "◆",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 2000,
                             Name = "Сокрушающий удар",
                             SortOrder = 5,
@@ -1971,6 +1999,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "✹",
                             IncomingDamagePercent = 100,
+                            ManaCost = 8,
                             MissChanceBasisPoints = 0,
                             Name = "Огненная стрела",
                             SortOrder = 1,
@@ -1987,6 +2016,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "❄",
                             IncomingDamagePercent = 35,
+                            ManaCost = 10,
                             MissChanceBasisPoints = 0,
                             Name = "Ледяной барьер",
                             SortOrder = 2,
@@ -2003,6 +2033,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "ϟ",
                             IncomingDamagePercent = 100,
+                            ManaCost = 16,
                             MissChanceBasisPoints = 0,
                             Name = "Цепная молния",
                             SortOrder = 3,
@@ -2019,6 +2050,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 25,
                             Icon = "☽",
                             IncomingDamagePercent = 100,
+                            ManaCost = 18,
                             MissChanceBasisPoints = 0,
                             Name = "Поглощение жизни",
                             SortOrder = 4,
@@ -2035,6 +2067,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "☄",
                             IncomingDamagePercent = 100,
+                            ManaCost = 26,
                             MissChanceBasisPoints = 2500,
                             Name = "Метеор",
                             SortOrder = 5,
@@ -2051,6 +2084,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "➶",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Прицельный выстрел",
                             SortOrder = 1,
@@ -2067,6 +2101,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "➹",
                             IncomingDamagePercent = 30,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Ускользающий выстрел",
                             SortOrder = 2,
@@ -2083,6 +2118,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "⇶",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Двойной выстрел",
                             SortOrder = 3,
@@ -2099,6 +2135,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "◎",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 0,
                             Name = "Метка охотника",
                             SortOrder = 4,
@@ -2115,6 +2152,7 @@ namespace Elyndor.Infrastructure.Migrations
                             HealingPercent = 0,
                             Icon = "↟",
                             IncomingDamagePercent = 100,
+                            ManaCost = 0,
                             MissChanceBasisPoints = 2000,
                             Name = "Ливень стрел",
                             SortOrder = 5,
@@ -2165,6 +2203,17 @@ namespace Elyndor.Infrastructure.Migrations
                     b.HasOne("Elyndor.Domain.Character", "Character")
                         .WithOne("Stats")
                         .HasForeignKey("Elyndor.Domain.CharacterStats", "CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Character");
+                });
+
+            modelBuilder.Entity("Elyndor.Domain.CharacterTalent", b =>
+                {
+                    b.HasOne("Elyndor.Domain.Character", "Character")
+                        .WithMany("Talents")
+                        .HasForeignKey("CharacterId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -2329,6 +2378,8 @@ namespace Elyndor.Infrastructure.Migrations
 
                     b.Navigation("Stats")
                         .IsRequired();
+
+                    b.Navigation("Talents");
                 });
 
             modelBuilder.Entity("Elyndor.Domain.DungeonRun", b =>

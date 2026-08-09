@@ -142,11 +142,11 @@ internal static class GameDataSeed
             S("warrior-second-wind", CharacterClass.Warrior, "Второе дыхание", "Наносит 80% урона и восстанавливает 20% здоровья.", "✚", 5, 4, 80, 0, 80, 20, 0, 3),
             S("warrior-crushing-blow", CharacterClass.Warrior, "Сокрушающий удар", "Наносит 240% урона, но может промахнуться.", "◆", 8, 5, 240, 20, 100, 0, 2_000, 3),
 
-            S("mage-firebolt", CharacterClass.Mage, "Огненная стрела", "Наносит 140% урона и игнорирует 30% брони.", "✹", 1, 1, 140, 30, 100, 0, 0, 1),
-            S("mage-ice-barrier", CharacterClass.Mage, "Ледяной барьер", "Наносит 65% урона и снижает ответный урон на 65%.", "❄", 1, 2, 65, 0, 35, 0, 0, 2),
-            S("mage-chain-lightning", CharacterClass.Mage, "Цепная молния", "Наносит 180% урона, пробивая 40% брони.", "ϟ", 3, 3, 180, 40, 100, 0, 0, 2),
-            S("mage-life-drain", CharacterClass.Mage, "Поглощение жизни", "Наносит 115% урона и восстанавливает 25% здоровья.", "☽", 5, 4, 115, 25, 100, 25, 0, 3),
-            S("mage-meteor", CharacterClass.Mage, "Метеор", "Наносит 270% урона, но требует точного расчёта.", "☄", 8, 5, 270, 50, 100, 0, 2_500, 3),
+            S("mage-firebolt", CharacterClass.Mage, "Огненная стрела", "Наносит 140% урона и игнорирует 30% брони.", "✹", 1, 1, 140, 30, 100, 0, 0, 1, 8),
+            S("mage-ice-barrier", CharacterClass.Mage, "Ледяной барьер", "Наносит 65% урона и снижает ответный урон на 65%.", "❄", 1, 2, 65, 0, 35, 0, 0, 2, 10),
+            S("mage-chain-lightning", CharacterClass.Mage, "Цепная молния", "Наносит 180% урона, пробивая 40% брони.", "ϟ", 3, 3, 180, 40, 100, 0, 0, 2, 16),
+            S("mage-life-drain", CharacterClass.Mage, "Поглощение жизни", "Наносит 115% урона и восстанавливает 25% здоровья.", "☽", 5, 4, 115, 25, 100, 25, 0, 3, 18),
+            S("mage-meteor", CharacterClass.Mage, "Метеор", "Наносит 270% урона, но требует точного расчёта.", "☄", 8, 5, 270, 50, 100, 0, 2_500, 3, 26),
 
             S("archer-aimed-shot", CharacterClass.Archer, "Прицельный выстрел", "Наносит 135% урона и игнорирует 35% брони.", "➶", 1, 1, 135, 35, 100, 0, 0, 1),
             S("archer-evasive-shot", CharacterClass.Archer, "Ускользающий выстрел", "Наносит 80% урона и снижает ответный урон на 70%.", "➹", 1, 2, 80, 0, 30, 0, 0, 2),
@@ -179,12 +179,12 @@ internal static class GameDataSeed
 
     private static SkillTemplate S(string id, CharacterClass characterClass, string name, string description,
         string icon, int unlockLevel, int sortOrder, int damagePercent, int armorPenetrationPercent,
-        int incomingDamagePercent, int healingPercent, int missChanceBasisPoints, int cooldownTurns) => new()
+        int incomingDamagePercent, int healingPercent, int missChanceBasisPoints, int cooldownTurns, int manaCost = 0) => new()
         {
             Id = id, Class = characterClass, Name = name, Description = description, Icon = icon,
             UnlockLevel = unlockLevel, SortOrder = sortOrder, DamagePercent = damagePercent,
             ArmorPenetrationPercent = armorPenetrationPercent, IncomingDamagePercent = incomingDamagePercent,
             HealingPercent = healingPercent, MissChanceBasisPoints = missChanceBasisPoints,
-            CooldownTurns = cooldownTurns
+            CooldownTurns = cooldownTurns, ManaCost = manaCost
         };
 }

@@ -20,12 +20,22 @@ public sealed class Character
     public long Experience { get; set; }
     public long Gold { get; set; }
     public int CurrentHealth { get; set; }
+    public int CurrentMana { get; set; }
     public string LocationId { get; set; } = GameDataIds.Everfall;
     public Location Location { get; set; } = null!;
     public CharacterStats Stats { get; set; } = null!;
     public List<ItemInstance> Items { get; set; } = [];
     public List<CharacterLocationProgress> LocationProgress { get; set; } = [];
+    public List<CharacterTalent> Talents { get; set; } = [];
     public Guid Version { get; set; }
+}
+
+public sealed class CharacterTalent
+{
+    public Guid CharacterId { get; set; }
+    public Character Character { get; set; } = null!;
+    public required string TalentId { get; set; }
+    public int Rank { get; set; }
 }
 
 public sealed class CharacterStats
@@ -118,6 +128,7 @@ public sealed class SkillTemplate
     public int HealingPercent { get; set; }
     public int MissChanceBasisPoints { get; set; }
     public int CooldownTurns { get; set; }
+    public int ManaCost { get; set; }
     public List<EncounterSkillCooldown> Cooldowns { get; set; } = [];
 }
 

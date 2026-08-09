@@ -258,6 +258,43 @@ public sealed class GameServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Talents_UseLevelPointsAndApplyAuthoritativeStats()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        character.Level = 8;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+
+        await Assert.ThrowsAsync<GameRuleException>(() =>
+            game.LearnTalentAsync(userId, "war-heavy", CancellationToken));
+        for (var rank = 0; rank < 3; rank++) await game.LearnTalentAsync(userId, "war-power", CancellationToken);
+        await game.LearnTalentAsync(userId, "war-heavy", CancellationToken);
+
+        var updated = await game.GetCharacterAsync(userId, CancellationToken);
+        var tree = await game.GetTalentsAsync(userId, CancellationToken);
+        Assert.Equal(11, updated.Stats.Strength);
+        Assert.Equal(13, updated.Stats.AttackPower);
+        Assert.Equal(3, tree.AvailablePoints);
+    }
+
+    [Fact]
+    public async Task MageSkill_SpendsManaAndBasicAttackRestoresIt()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        ClassCatalog.Apply(character, CharacterClass.Mage);
+        character.LocationId = GameDataIds.EirwoodForest;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        var encounter = await game.StartHuntAsync(userId, CancellationToken);
+
+        var spell = await game.UseSkillAsync(userId, encounter.Id, "mage-firebolt", CancellationToken);
+        var attack = await game.ActAsync(userId, encounter.Id, CombatAction.BasicAttack, CancellationToken);
+
+        Assert.Equal(encounter.CharacterMana - 8, spell.Encounter.CharacterMana);
+        Assert.Equal(spell.Encounter.CharacterMana + 3, attack.Encounter.CharacterMana);
+    }
+
+    [Fact]
     public async Task DevelopmentAdmin_ResetRemovesPlayerProgressAndActiveCombat()
     {
         var character = await db.Characters.SingleAsync(CancellationToken);

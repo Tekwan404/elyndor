@@ -10,7 +10,7 @@ defineProps<{ skills: Skill[]; level: number }>()
     <div class="skill-path">
       <article v-for="skill in skills" :key="skill.id" class="skill-node" :class="{ unlocked: skill.isUnlocked, locked: !skill.isUnlocked }">
         <div class="skill-orb">{{ skill.icon }}</div>
-        <div><small>{{ skill.isUnlocked ? 'Открыт' : `Откроется на ${skill.unlockLevel} уровне` }}</small><h4>{{ skill.name }}</h4><p>{{ skill.description }}</p><span>Перезарядка: {{ skill.cooldownTurns }} ход.</span></div>
+        <div><small>{{ skill.isUnlocked ? 'Открыт' : `Откроется на ${skill.unlockLevel} уровне` }}</small><h4>{{ skill.name }}</h4><p>{{ skill.description }}</p><span>Перезарядка: {{ skill.cooldownTurns }} ход.<template v-if="skill.manaCost"> · {{ skill.manaCost }} маны</template></span></div>
       </article>
     </div>
     <p class="tree-note">Текущий уровень: {{ level }}. Навыки открываются автоматически.</p>

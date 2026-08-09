@@ -15,6 +15,7 @@ public sealed class DevelopmentAdminService(GameDbContext db) : IDevelopmentAdmi
         character.Level = level;
         character.Experience = 0;
         character.CurrentHealth = GameRules.CalculateMaxHealth(character.Stats, character.Level);
+        if (character.Class == CharacterClass.Mage) character.CurrentMana = 30 + character.Stats.Intelligence * 5;
         await db.SaveChangesAsync(ct);
         return await MapStateAsync(userId, ct);
     }
@@ -50,6 +51,7 @@ public sealed class DevelopmentAdminService(GameDbContext db) : IDevelopmentAdmi
     {
         var character = await GetCharacterAsync(userId, ct);
         character.CurrentHealth = GameRules.CalculateMaxHealth(character.Stats, character.Level);
+        character.CurrentMana = character.Class == CharacterClass.Mage ? 30 + character.Stats.Intelligence * 5 : 0;
         await db.SaveChangesAsync(ct);
         return await MapStateAsync(userId, ct);
     }
@@ -63,11 +65,13 @@ public sealed class DevelopmentAdminService(GameDbContext db) : IDevelopmentAdmi
         await db.DungeonRuns.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
         await db.CharacterLocationProgress.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
         await db.ItemInstances.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
+        await db.CharacterTalents.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
         character.Level = 1;
         character.Experience = 0;
         character.Gold = 0;
         character.LocationId = GameDataIds.Everfall;
         character.CurrentHealth = GameRules.CalculateMaxHealth(character.Stats, 1);
+        character.CurrentMana = character.Class == CharacterClass.Mage ? 30 + character.Stats.Intelligence * 5 : 0;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return await MapStateAsync(userId, ct);

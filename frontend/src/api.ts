@@ -1,4 +1,4 @@
-import type { AdminState, CharacterClass, ClassOption, CombatAction, CombatResult, Character, Dungeon, EconomyResult, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill } from './types'
+import type { AdminState, CharacterClass, ClassOption, CombatAction, CombatResult, Character, Dungeon, EconomyResult, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill, TalentTree } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly kind: 'network' | 'auth' | 'conflict' | 'rateLimit' | 'server' | 'request') { super(message) }
@@ -26,6 +26,8 @@ export const api = {
   classes: () => request<ClassOption[]>('/api/classes'),
   selectClass: (characterClass: CharacterClass) => request<Character>('/api/character/class', { method: 'POST', body: JSON.stringify({ class: characterClass }) }),
   skills: () => request<Skill[]>('/api/skills'),
+  talents: () => request<TalentTree>('/api/talents'),
+  learnTalent: (id: string) => request<TalentTree>(`/api/talents/${id}`, { method: 'POST' }),
   locations: () => request<Location[]>('/api/world/locations'),
   travel: (id: string) => request<Character>(`/api/world/travel/${id}`, { method: 'POST' }),
   recover: () => request<Character>('/api/world/recover', { method: 'POST' }),

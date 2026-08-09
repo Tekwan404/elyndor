@@ -9,7 +9,7 @@ import InventoryScreen from './components/InventoryScreen.vue'
 import WorldScreen from './components/WorldScreen.vue'
 import CityScreen from './components/CityScreen.vue'
 import { createRequestId } from './requestId'
-import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill } from './types'
+import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill, TalentTree } from './types'
 
 type Screen = 'world' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
 const screen = ref<Screen>('world')
@@ -19,6 +19,7 @@ const items = ref<Item[]>([])
 const dungeons = ref<Dungeon[]>([])
 const classes = ref<ClassOption[]>([])
 const skills = ref<Skill[]>([])
+const talents = ref<TalentTree | null>(null)
 const adminState = ref<AdminState | null>(null)
 const adminAvailable = ref(false)
 const encounter = ref<Encounter | null>(null)
@@ -52,6 +53,7 @@ async function loadAll() {
     character.value = hero; locations.value = world; items.value = inventory; dungeons.value = dungeonList; classes.value = classList
     recoveryQuote.value = quote
     skills.value = await api.skills()
+    talents.value = await api.talents()
     try { adminState.value = await api.adminState(); adminAvailable.value = true } catch { adminAvailable.value = false }
   } catch (e) { error.value = message(e) }
   finally { loading.value = false }
@@ -72,7 +74,7 @@ async function openScreen(next: Screen) {
 }
 
 async function selectClass(characterClass: CharacterClass) {
-  await perform(async () => { character.value = await api.selectClass(characterClass); skills.value = await api.skills() })
+  await perform(async () => { character.value = await api.selectClass(characterClass); skills.value = await api.skills(); talents.value = await api.talents() })
 }
 
 async function travel(location: Location) { await perform(async () => { character.value = await api.travel(location.id); encounter.value = null; await refreshWorld() }) }
@@ -107,12 +109,14 @@ async function refreshAfterCombat() {
   character.value = await api.character()
   recoveryQuote.value = await api.recoveryQuote()
   skills.value = await api.skills()
+  talents.value = await api.talents()
   if (encounter.value?.status === 'Won') { items.value = await api.inventory(); await refreshWorld(); dungeons.value = await api.dungeons() }
 }
 
 async function nextBattle() { encounter.value = null; combatEvents.value = []; await hunt() }
 
 async function equip(item: Item) { await perform(async () => { character.value = await api.equip(item.id); items.value = await api.inventory() }) }
+async function learnTalent(id: string) { await perform(async () => { talents.value = await api.learnTalent(id); character.value = await api.character() }) }
 async function unequip(item: Item) { await perform(async () => { character.value = await api.unequip(item.id); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote() }) }
 async function sell(item: Item) { await perform(async () => { const result = await api.sell(item.id, createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано: ${item.name}. Получено ${result.goldChanged} золота.` }) }
 async function sellCommon() { await perform(async () => { const result = await api.sellCommon(createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано предметов: ${result.itemsAffected}. Получено ${result.goldChanged} золота.` }) }
@@ -147,7 +151,7 @@ async function refreshCurrentState() {
 }
 async function refreshAdmin(state: AdminState) {
   adminState.value = state
-  character.value = await api.character(); skills.value = await api.skills(); items.value = await api.inventory(); await refreshWorld(); dungeons.value = await api.dungeons()
+  character.value = await api.character(); skills.value = await api.skills(); talents.value = await api.talents(); items.value = await api.inventory(); await refreshWorld(); dungeons.value = await api.dungeons()
   encounter.value = null
 }
 async function adminLevel(level: number) { await perform(async () => refreshAdmin(await api.adminLevel(level))) }
@@ -206,7 +210,7 @@ onMounted(loadAll)
         <DungeonScreen v-else-if="screen === 'dungeons'" :dungeons="dungeons" :encounter="encounter" :pending="pending" :message="combatMessage" :events="combatEvents"
           @start="startDungeon" @act="act" @skill="useSkill" @recover="recover" @continue-dungeon="continueDungeon" @view-loot="viewLoot" />
         <InventoryScreen v-else-if="screen === 'inventory'" :items="items" :pending="pending" :highlight-id="highlightedItemId" @equip="equip" @unequip="unequip" @sell="sell" @sell-common="sellCommon" />
-        <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" />
+        <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" :talents="talents" :pending="pending" @learn-talent="learnTalent" />
         <AdminScreen v-else-if="screen === 'admin' && adminState" :state="adminState" :pending="pending"
           @level="adminLevel" @gold="adminGold" @class="adminClass" @reset-class="adminResetClass" @heal="adminHeal" @reset="adminReset" />
         <CityScreen v-else :character="character" :shop-items="shopItems" :recovery-quote="recoveryQuote" :pending="pending" :message="cityMessage" @recover="recover" @buy="buyShopItem" @leave="openScreen('world')" />
