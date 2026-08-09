@@ -42,6 +42,10 @@ export type CombatResult = {
 export type CombatEvent = { type: 'Action' | 'Damage' | 'IncomingDamage' | 'Miss' | 'Healing' | 'Effect' | 'LevelUp' | 'Reward' | 'Loot' | 'Victory' | 'Defeat'; text: string; value?: number | null }
 export type EconomyResult = { gold: number; goldChanged: number; itemsAffected: number; wasAlreadyProcessed: boolean }
 export type RecoveryQuote = { missingHealth: number; cost: number; canAfford: boolean }
+export type ShopItem = {
+  id: string; name: string; description: string; slot: string
+  attackPower: number; armor: number; health: number; price: number
+}
 export type AdminState = {
   characterId: string; characterName: string; class: CharacterClass; level: number; gold: number
   currentHealth: number; maxHealth: number; locationId: string; inventoryCount: number

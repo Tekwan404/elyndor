@@ -7,7 +7,9 @@ import ClassSelection from './components/ClassSelection.vue'
 import HeroScreen from './components/HeroScreen.vue'
 import InventoryScreen from './components/InventoryScreen.vue'
 import WorldScreen from './components/WorldScreen.vue'
-import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, Skill } from './types'
+import CityScreen from './components/CityScreen.vue'
+import { createRequestId } from './requestId'
+import type { AdminState, Character, CharacterClass, ClassOption, CombatAction, CombatEvent, CombatResult, Dungeon, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill } from './types'
 
 type Screen = 'world' | 'city' | 'inventory' | 'character' | 'dungeons' | 'admin'
 const screen = ref<Screen>('world')
@@ -23,10 +25,12 @@ const encounter = ref<Encounter | null>(null)
 const combatEvents = ref<CombatEvent[]>([])
 const recoveryQuote = ref<RecoveryQuote | null>(null)
 const highlightedItemId = ref<string | null>(null)
+const shopItems = ref<ShopItem[]>([])
 const loading = ref(true)
 const pending = ref(false)
 const error = ref('')
 const combatMessage = ref('Воздух вокруг становится тяжёлым.')
+const cityMessage = ref('Бран раскладывает на прилавке свежую партию снаряжения.')
 
 const currentLocation = computed(() => locations.value.find(x => x.isCurrent))
 const totalVictories = computed(() => locations.value.reduce((sum, x) => sum + x.victories, 0))
@@ -54,11 +58,16 @@ async function loadAll() {
 }
 
 async function openScreen(next: Screen) {
-  screen.value = next; error.value = ''
+  error.value = ''
   await perform(async () => {
+    if (next === 'city' && character.value?.locationId !== 'everfall') {
+      character.value = await api.travel('everfall'); encounter.value = null; combatEvents.value = []; await refreshWorld()
+    }
     if (next === 'inventory' || next === 'character') items.value = await api.inventory()
     if (next === 'dungeons') dungeons.value = await api.dungeons()
+    if (next === 'city') { shopItems.value = await api.shop(); recoveryQuote.value = await api.recoveryQuote() }
     if (next === 'admin' && adminAvailable.value) adminState.value = await api.adminState()
+    screen.value = next
   })
 }
 
@@ -105,8 +114,9 @@ async function nextBattle() { encounter.value = null; combatEvents.value = []; a
 
 async function equip(item: Item) { await perform(async () => { character.value = await api.equip(item.id); items.value = await api.inventory() }) }
 async function unequip(item: Item) { await perform(async () => { character.value = await api.unequip(item.id); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote() }) }
-async function sell(item: Item) { await perform(async () => { const result = await api.sell(item.id, crypto.randomUUID()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано: ${item.name}. Получено ${result.goldChanged} золота.` }) }
-async function sellCommon() { await perform(async () => { const result = await api.sellCommon(crypto.randomUUID()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано предметов: ${result.itemsAffected}. Получено ${result.goldChanged} золота.` }) }
+async function sell(item: Item) { await perform(async () => { const result = await api.sell(item.id, createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано: ${item.name}. Получено ${result.goldChanged} золота.` }) }
+async function sellCommon() { await perform(async () => { const result = await api.sellCommon(createRequestId()); items.value = await api.inventory(); character.value = await api.character(); combatMessage.value = `Продано предметов: ${result.itemsAffected}. Получено ${result.goldChanged} золота.` }) }
+async function buyShopItem(item: ShopItem) { await perform(async () => { await api.buyShopItem(item.id, createRequestId()); character.value = await api.character(); items.value = await api.inventory(); recoveryQuote.value = await api.recoveryQuote(); cityMessage.value = `${item.name} добавлен в инвентарь.` }) }
 async function viewLoot(itemId: string) { highlightedItemId.value = itemId; await openScreen('inventory'); requestAnimationFrame(() => document.getElementById(`item-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })) }
 async function startDungeon(dungeon: Dungeon) {
   await perform(async () => {
@@ -199,7 +209,7 @@ onMounted(loadAll)
         <HeroScreen v-else-if="screen === 'character'" :character="character" :items="items" :skills="skills" />
         <AdminScreen v-else-if="screen === 'admin' && adminState" :state="adminState" :pending="pending"
           @level="adminLevel" @gold="adminGold" @class="adminClass" @reset-class="adminResetClass" @heal="adminHeal" @reset="adminReset" />
-        <section v-else class="city-screen"><span class="eyebrow">Рубеж держится</span><h2>Эверфолл</h2><div class="city-scene"><div class="tower">♜</div><p>Из кузницы доносятся удары молота. Под освещёнными фонарями арками охотники обмениваются слухами.</p></div><div class="city-service"><b>Очаг путника</b><span>Полностью восстановит {{ recoveryQuote?.missingHealth ?? 0 }} здоровья.</span><button class="primary" :disabled="pending || !recoveryQuote?.canAfford || recoveryQuote?.cost === 0" @click="recover">Восстановиться · {{ recoveryQuote?.cost ?? '…' }} ◆</button></div><button @click="openScreen('world')">Выйти через северные ворота</button></section>
+        <CityScreen v-else :character="character" :shop-items="shopItems" :recovery-quote="recoveryQuote" :pending="pending" :message="cityMessage" @recover="recover" @buy="buyShopItem" @leave="openScreen('world')" />
       </template>
     </main>
 

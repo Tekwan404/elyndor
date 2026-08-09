@@ -29,6 +29,9 @@ public static class GameRules
     public static int CalculateSellPrice(ItemRarity rarity, int attack, int armor, int health) =>
         Math.Max(1, (attack * 2 + armor + health / 2) * (1 + (int)rarity));
 
+    public static int CalculateShopPrice(int attack, int armor, int health) =>
+        Math.Max(8, attack * 5 + armor * 3 + health);
+
     public static void ApplyExperience(Character character, int experience)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(experience);

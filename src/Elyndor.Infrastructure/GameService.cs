@@ -6,6 +6,8 @@ namespace Elyndor.Infrastructure;
 
 public sealed class GameService(GameDbContext db, IRandomSource random) : IGameService
 {
+    private static readonly string[] ShopItemIds =
+        ["rusty-sword", "wooden-staff", "hunter-bow", "patched-jerkin", "old-boots"];
     public async Task<CharacterDto> GetCharacterAsync(Guid userId, CancellationToken ct) =>
         MapCharacter(await CharacterQuery(userId).SingleOrDefaultAsync(ct)
             ?? throw new GameRuleException("Персонаж не найден."));
@@ -290,6 +292,62 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         return new EconomyResultDto(character.Gold, gold, items.Count, false);
     }
 
+    public async Task<IReadOnlyList<ShopItemDto>> GetShopAsync(Guid userId, CancellationToken ct)
+    {
+        var character = await db.Characters.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        EnsureCharacterIsInCity(character);
+        var items = await db.ItemTemplates.AsNoTracking().Where(x => ShopItemIds.Contains(x.Id))
+            .OrderBy(x => x.Slot).ThenBy(x => x.Name).ToListAsync(ct);
+        return items.Select(x => new ShopItemDto(x.Id, x.Name, x.Description, x.Slot,
+            x.BaseAttackPower, x.BaseArmor, x.BaseHealth,
+            GameRules.CalculateShopPrice(x.BaseAttackPower, x.BaseArmor, x.BaseHealth))).ToList();
+    }
+
+    public async Task<EconomyResultDto> BuyShopItemAsync(
+        Guid userId, BuyShopItemRequest request, CancellationToken ct)
+    {
+        if (request.RequestId == Guid.Empty) throw new GameRuleException("Не указан идентификатор операции.");
+        if (!ShopItemIds.Contains(request.ItemTemplateId)) throw new GameRuleException("Торговец не продаёт этот предмет.");
+        var character = await CharacterQuery(userId).SingleOrDefaultAsync(ct)
+            ?? throw new GameRuleException("Персонаж не найден.");
+        EnsureCharacterIsInCity(character);
+        var completed = await db.EconomyOperations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.CharacterId == character.Id && x.RequestId == request.RequestId, ct);
+        if (completed is not null)
+            return new EconomyResultDto(character.Gold, completed.GoldAmount, completed.ItemsAffected, true);
+
+        var template = await db.ItemTemplates.SingleAsync(x => x.Id == request.ItemTemplateId, ct);
+        var price = GameRules.CalculateShopPrice(template.BaseAttackPower, template.BaseArmor, template.BaseHealth);
+        if (character.Gold < price) throw new GameRuleException($"Для покупки нужно {price} золота.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        character.Gold -= price;
+        db.ItemInstances.Add(new ItemInstance
+        {
+            Id = Guid.NewGuid(), CharacterId = character.Id, ItemTemplateId = template.Id,
+            ItemTemplate = template, Rarity = ItemRarity.Common,
+            AttackPower = template.BaseAttackPower, Armor = template.BaseArmor, Health = template.BaseHealth,
+            CreatedAt = DateTime.UtcNow
+        });
+        db.EconomyOperations.Add(new EconomyOperation
+        {
+            Id = Guid.NewGuid(), CharacterId = character.Id, RequestId = request.RequestId,
+            Type = "ShopPurchase", ItemsAffected = 1, GoldAmount = -price, CreatedAt = DateTime.UtcNow
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync(ct);
+            throw new GameConflictException("Покупка уже выполняется. Обновите состояние города.");
+        }
+        return new EconomyResultDto(character.Gold, -price, 1, false);
+    }
+
     public async Task<IReadOnlyList<DungeonDto>> GetDungeonsAsync(Guid userId, CancellationToken ct)
     {
         var character = await db.Characters.SingleOrDefaultAsync(x => x.UserId == userId, ct)
@@ -483,6 +541,12 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         if (!character.IsClassSelected) throw new GameRuleException("Сначала выберите класс персонажа.");
         if (character.CurrentHealth <= 0) throw new GameRuleException("Восстановитесь перед следующим сражением.");
         return character;
+    }
+
+    private static void EnsureCharacterIsInCity(Character character)
+    {
+        if (character.LocationId != GameDataIds.Everfall)
+            throw new GameRuleException("Торговец находится в Эверфолле. Сначала вернитесь в город.");
     }
 
     private async Task<EncounterDto> AddEncounterAsync(Character character, MonsterTemplate monster, DungeonRun? run, CancellationToken ct)

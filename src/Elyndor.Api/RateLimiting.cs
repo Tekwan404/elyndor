@@ -28,11 +28,11 @@ public static class RateLimitPolicies
             };
 
             AddFixedWindowPolicy(options, Api,
-                configuration.GetValue("RateLimiting:Api:PermitLimit", 120), TimeSpan.FromMinutes(1));
+                configuration.GetValue("RateLimiting:Api:PermitLimit", 240), TimeSpan.FromMinutes(1));
             AddFixedWindowPolicy(options, Combat,
-                configuration.GetValue("RateLimiting:Combat:PermitLimit", 20), TimeSpan.FromSeconds(10));
+                configuration.GetValue("RateLimiting:Combat:PermitLimit", 40), TimeSpan.FromSeconds(10));
             AddFixedWindowPolicy(options, Economy,
-                configuration.GetValue("RateLimiting:Economy:PermitLimit", 12), TimeSpan.FromMinutes(1));
+                configuration.GetValue("RateLimiting:Economy:PermitLimit", 24), TimeSpan.FromMinutes(1));
         });
 
     private static void AddFixedWindowPolicy(

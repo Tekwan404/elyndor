@@ -142,6 +142,24 @@ public sealed class GameServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ShopPurchase_IsAtomicAndIdempotent()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        character.Gold = 100;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        var request = new BuyShopItemRequest(Guid.NewGuid(), "rusty-sword");
+
+        var first = await game.BuyShopItemAsync(userId, request, CancellationToken);
+        var retry = await game.BuyShopItemAsync(userId, request, CancellationToken);
+
+        Assert.Equal(first.Gold, retry.Gold);
+        Assert.True(retry.WasAlreadyProcessed);
+        Assert.Single(await game.GetInventoryAsync(userId, CancellationToken));
+        Assert.Single(await db.EconomyOperations.Where(x => x.Type == "ShopPurchase").ToListAsync(CancellationToken));
+    }
+
+    [Fact]
     public async Task PowerStrike_CanMissAndMonsterStillRetaliates()
     {
         var character = await db.Characters.SingleAsync(CancellationToken);

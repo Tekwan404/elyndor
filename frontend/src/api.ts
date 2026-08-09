@@ -1,4 +1,4 @@
-import type { AdminState, CharacterClass, ClassOption, CombatAction, CombatResult, Character, Dungeon, EconomyResult, Encounter, Item, Location, RecoveryQuote, Skill } from './types'
+import type { AdminState, CharacterClass, ClassOption, CombatAction, CombatResult, Character, Dungeon, EconomyResult, Encounter, Item, Location, RecoveryQuote, ShopItem, Skill } from './types'
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly kind: 'network' | 'auth' | 'conflict' | 'rateLimit' | 'server' | 'request') { super(message) }
@@ -39,6 +39,8 @@ export const api = {
   unequip: (id: string) => request<Character>(`/api/inventory/${id}/unequip`, { method: 'POST' }),
   sell: (id: string, requestId: string) => request<EconomyResult>('/api/inventory/sell', { method: 'POST', body: JSON.stringify({ requestId, itemIds: [id] }) }),
   sellCommon: (requestId: string) => request<EconomyResult>('/api/inventory/sell-common', { method: 'POST', body: JSON.stringify({ requestId, itemIds: [] }) }),
+  shop: () => request<ShopItem[]>('/api/city/shop'),
+  buyShopItem: (itemTemplateId: string, requestId: string) => request<EconomyResult>('/api/city/shop/buy', { method: 'POST', body: JSON.stringify({ requestId, itemTemplateId }) }),
   dungeons: () => request<Dungeon[]>('/api/dungeons/'),
   startDungeon: (id: string) => request<Encounter>(`/api/dungeons/${id}/start`, { method: 'POST' }),
   continueDungeon: (runId: string) => request<Encounter>(`/api/dungeons/runs/${runId}/continue`, { method: 'POST' }),

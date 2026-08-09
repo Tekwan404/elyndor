@@ -48,6 +48,10 @@ public sealed record CombatEventDto(CombatEventType Type, string Text, int? Valu
 public sealed record SellItemsRequest(Guid RequestId, IReadOnlyList<Guid>? ItemIds = null);
 public sealed record EconomyResultDto(long Gold, long GoldChanged, int ItemsAffected, bool WasAlreadyProcessed);
 public sealed record RecoveryQuoteDto(int MissingHealth, int Cost, bool CanAfford);
+public sealed record ShopItemDto(
+    string Id, string Name, string Description, EquipmentSlot Slot,
+    int AttackPower, int Armor, int Health, int Price);
+public sealed record BuyShopItemRequest(Guid RequestId, string ItemTemplateId);
 
 public sealed record DungeonDto(
     string Id, string Name, string Description, int RecommendedLevel, bool IsUnlocked,
@@ -72,6 +76,8 @@ public interface IGameService
     Task<CharacterDto> EquipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
     Task<CharacterDto> UnequipAsync(Guid userId, Guid itemId, CancellationToken cancellationToken);
     Task<EconomyResultDto> SellItemsAsync(Guid userId, SellItemsRequest request, bool commonOnly, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ShopItemDto>> GetShopAsync(Guid userId, CancellationToken cancellationToken);
+    Task<EconomyResultDto> BuyShopItemAsync(Guid userId, BuyShopItemRequest request, CancellationToken cancellationToken);
     Task<IReadOnlyList<DungeonDto>> GetDungeonsAsync(Guid userId, CancellationToken cancellationToken);
     Task<EncounterDto> StartDungeonAsync(Guid userId, string dungeonId, CancellationToken cancellationToken);
     Task<EncounterDto> ContinueDungeonAsync(Guid userId, Guid runId, CancellationToken cancellationToken);

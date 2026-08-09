@@ -49,6 +49,12 @@ public static class Endpoints
         inventory.MapPost("/sell-common", (SellItemsRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.SellItemsAsync(user.UserId, request, true, ct));
 
+        var city = api.MapGroup("/city").RequireRateLimiting(RateLimitPolicies.Economy);
+        city.MapGet("/shop", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.GetShopAsync(user.UserId, ct));
+        city.MapPost("/shop/buy", (BuyShopItemRequest request, IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
+            game.BuyShopItemAsync(user.UserId, request, ct));
+
         var dungeons = api.MapGroup("/dungeons").RequireRateLimiting(RateLimitPolicies.Combat);
         dungeons.MapGet("/", (IGameService game, ICurrentUserAccessor user, CancellationToken ct) =>
             game.GetDungeonsAsync(user.UserId, ct));
