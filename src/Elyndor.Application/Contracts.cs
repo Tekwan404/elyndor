@@ -49,9 +49,10 @@ public sealed record SellItemsRequest(Guid RequestId, IReadOnlyList<Guid>? ItemI
 public sealed record EconomyResultDto(long Gold, long GoldChanged, int ItemsAffected, bool WasAlreadyProcessed);
 public sealed record RecoveryQuoteDto(int MissingHealth, int Cost, bool CanAfford);
 public sealed record TalentNodeDto(string Id, string Branch, string BranchDescription, string Name,
-    string Description, string Icon, int Tier, int Column, int Rank, int MaxRank, bool CanLearn,
-    string? LockedReason);
-public sealed record TalentTreeDto(int TotalPoints, int SpentPoints, int AvailablePoints, IReadOnlyList<TalentNodeDto> Talents);
+    string Description, string Icon, int Tier, int Column, int Rank, int MaxRank, TalentKind Kind,
+    int RequiredSecondaryPoints, bool CanLearn, string? LockedReason);
+public sealed record TalentTreeDto(int TotalPoints, int SpentPoints, int SecondaryPoints, int AvailablePoints,
+    IReadOnlyList<TalentNodeDto> Talents);
 public sealed record ShopItemDto(
     string Id, string Name, string Description, EquipmentSlot Slot,
     int AttackPower, int Armor, int Health, int Price);

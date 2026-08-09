@@ -677,9 +677,12 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             var reason = GetTalentLockReason(character, definition, rank);
             return new TalentNodeDto(definition.Id, definition.Branch, definition.BranchDescription,
                 definition.Name, definition.Description, definition.Icon, definition.Tier, definition.Column,
-                rank, definition.MaxRank, reason is null, reason);
+                rank, definition.MaxRank, definition.Kind, definition.RequiredSecondaryPoints, reason is null, reason);
         }).ToList();
-        return new TalentTreeDto(total, spent, Math.Max(0, total - spent), nodes);
+        var secondaryIds = TalentCatalog.All.Where(x => x.Class == character.Class && x.Kind == TalentKind.Secondary)
+            .Select(x => x.Id).ToHashSet();
+        var secondaryPoints = character.Talents.Where(x => secondaryIds.Contains(x.TalentId)).Sum(x => x.Rank);
+        return new TalentTreeDto(total, spent, secondaryPoints, Math.Max(0, total - spent), nodes);
     }
 
     private static string? GetTalentLockReason(Character character, TalentDefinition definition, int rank)
@@ -687,11 +690,11 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         if (rank >= definition.MaxRank) return "Достигнут максимальный ранг.";
         var spent = character.Talents.Sum(x => x.Rank);
         if (spent >= Math.Max(0, character.Level - 1)) return "Нет свободных очков талантов.";
-        var branchIds = TalentCatalog.All.Where(x => x.Class == character.Class && x.Branch == definition.Branch)
+        var secondaryIds = TalentCatalog.All.Where(x => x.Class == character.Class && x.Kind == TalentKind.Secondary)
             .Select(x => x.Id).ToHashSet();
-        var branchSpent = character.Talents.Where(x => branchIds.Contains(x.TalentId)).Sum(x => x.Rank);
-        var requiredSpent = definition.Tier switch { 1 => 2, 2 => 5, _ => 0 };
-        if (branchSpent < requiredSpent) return $"Вложите ещё {requiredSpent - branchSpent} очк. в ветку «{definition.Branch}».";
+        var secondaryPoints = character.Talents.Where(x => secondaryIds.Contains(x.TalentId)).Sum(x => x.Rank);
+        if (secondaryPoints < definition.RequiredSecondaryPoints)
+            return $"Вложите ещё {definition.RequiredSecondaryPoints - secondaryPoints} очк. во второстепенные таланты.";
         if (definition.RequiredTalentId is not null)
         {
             var required = TalentCatalog.Get(definition.RequiredTalentId);

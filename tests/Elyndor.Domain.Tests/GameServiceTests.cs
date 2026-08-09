@@ -267,6 +267,7 @@ public sealed class GameServiceTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<GameRuleException>(() =>
             game.LearnTalentAsync(userId, "war-heavy", CancellationToken));
+        for (var rank = 0; rank < 3; rank++) await game.LearnTalentAsync(userId, "war-armor", CancellationToken);
         for (var rank = 0; rank < 3; rank++) await game.LearnTalentAsync(userId, "war-power", CancellationToken);
         await game.LearnTalentAsync(userId, "war-heavy", CancellationToken);
 
@@ -274,7 +275,25 @@ public sealed class GameServiceTests : IAsyncLifetime
         var tree = await game.GetTalentsAsync(userId, CancellationToken);
         Assert.Equal(11, updated.Stats.Strength);
         Assert.Equal(13, updated.Stats.AttackPower);
-        Assert.Equal(3, tree.AvailablePoints);
+        Assert.Equal(0, tree.AvailablePoints);
+        Assert.Equal(6, tree.SecondaryPoints);
+    }
+
+    [Fact]
+    public async Task DamageTalent_RequiresSecondaryInvestmentBeyondItsPrerequisite()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        character.Level = 8;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+
+        for (var rank = 0; rank < 3; rank++)
+            await game.LearnTalentAsync(userId, "war-vitality", CancellationToken);
+
+        var error = await Assert.ThrowsAsync<GameRuleException>(() =>
+            game.LearnTalentAsync(userId, "war-onslaught", CancellationToken));
+
+        Assert.Contains("второстепенные таланты", error.Message);
     }
 
     [Fact]

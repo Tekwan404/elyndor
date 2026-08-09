@@ -39,8 +39,8 @@ export type CombatResult = {
   damageDealt: number; damageReceived: number; healingReceived: number
   powerStrikeMissed: boolean; dodged: boolean; encounter: Encounter; events: CombatEvent[]
 }
-export type TalentNode = { id: string; branch: string; branchDescription: string; name: string; description: string; icon: string; tier: number; column: number; rank: number; maxRank: number; canLearn: boolean; lockedReason: string | null }
-export type TalentTree = { totalPoints: number; spentPoints: number; availablePoints: number; talents: TalentNode[] }
+export type TalentNode = { id: string; branch: string; branchDescription: string; name: string; description: string; icon: string; tier: number; column: number; rank: number; maxRank: number; kind: 'Secondary' | 'Damage'; requiredSecondaryPoints: number; canLearn: boolean; lockedReason: string | null }
+export type TalentTree = { totalPoints: number; spentPoints: number; secondaryPoints: number; availablePoints: number; talents: TalentNode[] }
 export type CombatEvent = { type: 'Action' | 'Damage' | 'IncomingDamage' | 'Miss' | 'Healing' | 'Effect' | 'LevelUp' | 'Reward' | 'Loot' | 'Victory' | 'Defeat'; text: string; value?: number | null }
 export type EconomyResult = { gold: number; goldChanged: number; itemsAffected: number; wasAlreadyProcessed: boolean }
 export type RecoveryQuote = { missingHealth: number; cost: number; canAfford: boolean }
