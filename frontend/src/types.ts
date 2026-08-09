@@ -1,6 +1,7 @@
 export type MonsterRank = 'Common' | 'Elite' | 'Boss' | 'DungeonBoss'
 export type CombatAction = 'BasicAttack' | 'PowerStrike' | 'Guard'
 export type CharacterClass = 'Warrior' | 'Mage' | 'Archer'
+export type CharacterSpecialization = 'Berserker' | 'Guardian' | 'BloodKnight' | 'Pyromancer' | 'Cryomancer' | 'Arcanist' | 'Marksman' | 'Hunter' | 'ShadowRanger'
 export type CharacterStats = {
   strength: number; dexterity: number; intelligence: number; vitality: number
   attackPower: number; armor: number; maxHealth: number; maxMana: number; dodgeChanceBasisPoints: number
@@ -33,14 +34,17 @@ export type Encounter = {
   id: string; monsterName: string; monsterDescription: string; monsterRank: MonsterRank
   monsterHealth: number; monsterMaxHealth: number; characterHealth: number; characterMaxHealth: number; characterMana: number; characterMaxMana: number
   status: 'Active' | 'Won' | 'Lost'; dungeonRunId: string | null; turnNumber: number
-  skills: Skill[]; reward?: Reward | null
+  skills: Skill[]; effects: CombatStatus[]; reward?: Reward | null
 }
+export type CombatStatus = { target: 'Character' | 'Monster'; type: 'Bleed' | 'Burn' | 'Stun' | 'Regeneration' | 'DamageBoost' | 'DeathWard'; stacks: number; remainingTurns: number }
 export type CombatResult = {
   damageDealt: number; damageReceived: number; healingReceived: number
   powerStrikeMissed: boolean; dodged: boolean; encounter: Encounter; events: CombatEvent[]
 }
-export type TalentNode = { id: string; branch: string; branchDescription: string; name: string; description: string; icon: string; tier: number; column: number; rank: number; maxRank: number; kind: 'Secondary' | 'Damage'; requiredSecondaryPoints: number; canLearn: boolean; lockedReason: string | null }
-export type TalentTree = { totalPoints: number; spentPoints: number; secondaryPoints: number; availablePoints: number; talents: TalentNode[] }
+export type TalentNode = { id: string; name: string; description: string; icon: string; treeType: 'Base' | 'Specialization'; specialization: CharacterSpecialization | null; kind: 'Attribute' | 'SkillModifier' | 'Passive' | 'Keystone'; tier: number; column: number; rank: number; maxRank: number; requiredPointsInTree: number; requiredTalentIds: string[]; requiredAnyTalentIds: string[]; choiceGroup: string | null; canLearn: boolean; lockedReason: string | null }
+export type SpecializationOption = { id: CharacterSpecialization; name: string; description: string; icon: string; canSelect: boolean; lockedReason: string | null }
+export type TalentResetQuote = { isFree: boolean; cost: number; canAfford: boolean }
+export type TalentTree = { totalPoints: number; spentPoints: number; basePoints: number; specializationPoints: number; availablePoints: number; specialization: CharacterSpecialization | null; canChooseSpecialization: boolean; specializationUnlockLevel: number; specializations: SpecializationOption[]; reset: TalentResetQuote; talents: TalentNode[] }
 export type CombatEvent = { type: 'Action' | 'Damage' | 'IncomingDamage' | 'Miss' | 'Healing' | 'Effect' | 'LevelUp' | 'Reward' | 'Loot' | 'Victory' | 'Defeat'; text: string; value?: number | null }
 export type EconomyResult = { gold: number; goldChanged: number; itemsAffected: number; wasAlreadyProcessed: boolean }
 export type RecoveryQuote = { missingHealth: number; cost: number; canAfford: boolean }

@@ -29,6 +29,20 @@ public sealed class GameServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public void TalentCatalog_HasCompactCompleteSpecializationTrees()
+    {
+        Assert.Equal(TalentCatalog.All.Count, TalentCatalog.All.Select(x => x.Id).Distinct().Count());
+        Assert.Equal(87, TalentCatalog.All.Count);
+        foreach (var specialization in TalentCatalog.Specializations)
+        {
+            var nodes = TalentCatalog.All.Where(x => x.Specialization == specialization.Id).ToList();
+            Assert.Equal(7, nodes.Count);
+            Assert.Single(nodes, x => x.Kind == TalentKind.Keystone);
+            Assert.True(nodes.Max(x => x.Column) <= 2);
+        }
+    }
+
+    [Fact]
     public async Task StartHunt_UsesWeightedLocationEncounterTable()
     {
         var character = await db.Characters.SingleAsync(CancellationToken);
@@ -265,35 +279,100 @@ public sealed class GameServiceTests : IAsyncLifetime
         await db.SaveChangesAsync(CancellationToken);
         var game = new GameService(db, new MinimumRandom());
 
-        await Assert.ThrowsAsync<GameRuleException>(() =>
-            game.LearnTalentAsync(userId, "war-heavy", CancellationToken));
-        for (var rank = 0; rank < 3; rank++) await game.LearnTalentAsync(userId, "war-armor", CancellationToken);
-        for (var rank = 0; rank < 3; rank++) await game.LearnTalentAsync(userId, "war-power", CancellationToken);
-        await game.LearnTalentAsync(userId, "war-heavy", CancellationToken);
+        for (var rank = 0; rank < 2; rank++) await game.LearnTalentAsync(userId, "war-armor", CancellationToken);
+        for (var rank = 0; rank < 2; rank++) await game.LearnTalentAsync(userId, "war-power", CancellationToken);
+        for (var rank = 0; rank < 2; rank++) await game.LearnTalentAsync(userId, "war-vitality", CancellationToken);
+        await game.LearnTalentAsync(userId, "war-concussion", CancellationToken);
 
         var updated = await game.GetCharacterAsync(userId, CancellationToken);
         var tree = await game.GetTalentsAsync(userId, CancellationToken);
-        Assert.Equal(11, updated.Stats.Strength);
-        Assert.Equal(13, updated.Stats.AttackPower);
+        Assert.Equal(10, updated.Stats.Strength);
+        Assert.Equal(10, updated.Stats.AttackPower);
         Assert.Equal(0, tree.AvailablePoints);
-        Assert.Equal(6, tree.SecondaryPoints);
+        Assert.Equal(7, tree.BasePoints);
     }
 
     [Fact]
-    public async Task DamageTalent_RequiresSecondaryInvestmentBeyondItsPrerequisite()
+    public async Task Specialization_RequiresLevelAndBaseInvestment()
     {
         var character = await db.Characters.SingleAsync(CancellationToken);
-        character.Level = 8;
+        character.Level = 15;
         await db.SaveChangesAsync(CancellationToken);
         var game = new GameService(db, new MinimumRandom());
 
-        for (var rank = 0; rank < 3; rank++)
-            await game.LearnTalentAsync(userId, "war-vitality", CancellationToken);
+        await Assert.ThrowsAsync<GameRuleException>(() =>
+            game.SelectSpecializationAsync(userId, CharacterSpecialization.Berserker, CancellationToken));
+        foreach (var id in new[] { "war-vitality", "war-armor", "war-power" })
+            for (var rank = 0; rank < 2; rank++) await game.LearnTalentAsync(userId, id, CancellationToken);
+        await game.LearnTalentAsync(userId, "war-serrated", CancellationToken);
+        await game.LearnTalentAsync(userId, "war-stance", CancellationToken);
+
+        var tree = await game.SelectSpecializationAsync(userId, CharacterSpecialization.Berserker, CancellationToken);
+
+        Assert.Equal(CharacterSpecialization.Berserker, tree.Specialization);
+        Assert.Equal(8, tree.BasePoints);
+    }
+
+    [Fact]
+    public async Task FireTalent_AppliesPersistentBurnEffect()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        ClassCatalog.Apply(character, CharacterClass.Mage);
+        character.Level = 4;
+        character.LocationId = GameDataIds.EirwoodForest;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        await game.LearnTalentAsync(userId, "mage-mana", CancellationToken);
+        await game.LearnTalentAsync(userId, "mage-mana", CancellationToken);
+        await game.LearnTalentAsync(userId, "mage-kindling", CancellationToken);
+        var encounter = await game.StartHuntAsync(userId, CancellationToken);
+
+        var result = await game.UseSkillAsync(userId, encounter.Id, "mage-firebolt", CancellationToken);
+
+        Assert.Contains(result.Encounter.Effects, x => x.Type == CombatEffectType.Burn && x.Target == CombatEffectTarget.Monster);
+    }
+
+    [Fact]
+    public async Task TalentReset_IsFreeOnceThenChargesGoldIdempotently()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        character.Level = 3;
+        character.Gold = 1_000;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        await game.LearnTalentAsync(userId, "war-vitality", CancellationToken);
+        var freeRequest = new ResetTalentsRequest(Guid.NewGuid());
+
+        var first = await game.ResetTalentsAsync(userId, freeRequest, CancellationToken);
+        await game.LearnTalentAsync(userId, "war-vitality", CancellationToken);
+        var paidRequest = new ResetTalentsRequest(Guid.NewGuid());
+        var paid = await game.ResetTalentsAsync(userId, paidRequest, CancellationToken);
+        var repeated = await game.ResetTalentsAsync(userId, paidRequest, CancellationToken);
+        var updated = await game.GetCharacterAsync(userId, CancellationToken);
+
+        Assert.Equal(0, first.SpentPoints);
+        Assert.False(paid.Reset.IsFree);
+        Assert.Equal(600, updated.Gold);
+        Assert.Equal(paid.SpentPoints, repeated.SpentPoints);
+    }
+
+    [Fact]
+    public async Task ExclusiveTalentChoice_CannotBeCombined()
+    {
+        var character = await db.Characters.SingleAsync(CancellationToken);
+        character.Level = 11;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+        foreach (var id in new[] { "war-vitality", "war-armor", "war-power" })
+            for (var rank = 0; rank < 2; rank++) await game.LearnTalentAsync(userId, id, CancellationToken);
+        await game.LearnTalentAsync(userId, "war-serrated", CancellationToken);
+        await game.LearnTalentAsync(userId, "war-stance", CancellationToken);
+        await game.LearnTalentAsync(userId, "war-assault", CancellationToken);
 
         var error = await Assert.ThrowsAsync<GameRuleException>(() =>
-            game.LearnTalentAsync(userId, "war-onslaught", CancellationToken));
+            game.LearnTalentAsync(userId, "war-defense", CancellationToken));
 
-        Assert.Contains("второстепенные таланты", error.Message);
+        Assert.Contains("взаимоисключающий", error.Message);
     }
 
     [Fact]

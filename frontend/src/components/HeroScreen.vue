@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { Character, Item, Skill, TalentTree as TalentTreeType } from '../types'
+import type { Character, CharacterSpecialization, Item, Skill, TalentTree as TalentTreeType } from '../types'
 import { classLabel, slotLabel } from '../localization'
 import SkillTree from './SkillTree.vue'
 import TalentTree from './TalentTree.vue'
 
 defineProps<{ character: Character; items: Item[]; skills: Skill[]; talents: TalentTreeType | null; pending: boolean }>()
-const emit = defineEmits<{ learnTalent: [id: string] }>()
+const emit = defineEmits<{ learnTalent: [id: string]; selectSpecialization: [id: CharacterSpecialization]; resetTalents: [] }>()
 const slots = ['Weapon', 'Helmet', 'Chest', 'Gloves', 'Pants', 'Boots', 'Ring', 'Amulet', 'Artifact']
 </script>
 
@@ -20,7 +20,7 @@ const slots = ['Weapon', 'Helmet', 'Chest', 'Gloves', 'Pants', 'Boots', 'Ring', 
     <div class="equipment-grid">
       <div v-for="slot in slots" :key="slot"><small>{{ slotLabel(slot) }}</small><b>{{ items.find(x => x.slot === slot && x.isEquipped)?.name ?? 'Пусто' }}</b></div>
     </div>
-    <TalentTree v-if="talents" :tree="talents" :pending="pending" @learn="emit('learnTalent', $event)" />
+    <TalentTree v-if="talents" :tree="talents" :pending="pending" @learn="emit('learnTalent', $event)" @select-specialization="emit('selectSpecialization', $event)" @reset="emit('resetTalents')" />
     <SkillTree :skills="skills" :level="character.level" />
   </section>
 </template>

@@ -45,6 +45,9 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Property<long>("Gold")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("HasUsedFreeTalentReset")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsClassSelected")
                         .HasColumnType("boolean");
 
@@ -59,6 +62,9 @@ namespace Elyndor.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("Specialization")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -345,6 +351,42 @@ namespace Elyndor.Infrastructure.Migrations
                     b.HasIndex("CharacterId", "Status");
 
                     b.ToTable("Encounters");
+                });
+
+            modelBuilder.Entity("Elyndor.Domain.EncounterEffect", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EncounterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Potency")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RemainingTurns")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SourceTalentId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Stacks")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Target")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EncounterId", "Target", "Type");
+
+                    b.ToTable("EncounterEffects");
                 });
 
             modelBuilder.Entity("Elyndor.Domain.EncounterSkillCooldown", b =>
@@ -2294,6 +2336,17 @@ namespace Elyndor.Infrastructure.Migrations
                     b.Navigation("MonsterTemplate");
                 });
 
+            modelBuilder.Entity("Elyndor.Domain.EncounterEffect", b =>
+                {
+                    b.HasOne("Elyndor.Domain.Encounter", "Encounter")
+                        .WithMany("Effects")
+                        .HasForeignKey("EncounterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Encounter");
+                });
+
             modelBuilder.Entity("Elyndor.Domain.EncounterSkillCooldown", b =>
                 {
                     b.HasOne("Elyndor.Domain.Encounter", "Encounter")
@@ -2394,6 +2447,8 @@ namespace Elyndor.Infrastructure.Migrations
 
             modelBuilder.Entity("Elyndor.Domain.Encounter", b =>
                 {
+                    b.Navigation("Effects");
+
                     b.Navigation("SkillCooldowns");
                 });
 

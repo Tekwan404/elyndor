@@ -33,6 +33,8 @@ public sealed class DevelopmentAdminService(GameDbContext db) : IDevelopmentAdmi
     {
         if (!Enum.IsDefined(characterClass)) throw new GameRuleException("Неизвестный класс персонажа.");
         var character = await GetCharacterAsync(userId, ct);
+        await db.CharacterTalents.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
+        character.Specialization = null;
         ClassCatalog.Apply(character, characterClass);
         character.IsClassSelected = true;
         await db.SaveChangesAsync(ct);
@@ -66,6 +68,8 @@ public sealed class DevelopmentAdminService(GameDbContext db) : IDevelopmentAdmi
         await db.CharacterLocationProgress.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
         await db.ItemInstances.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
         await db.CharacterTalents.Where(x => x.CharacterId == character.Id).ExecuteDeleteAsync(ct);
+        character.Specialization = null;
+        character.HasUsedFreeTalentReset = false;
         character.Level = 1;
         character.Experience = 0;
         character.Gold = 0;
