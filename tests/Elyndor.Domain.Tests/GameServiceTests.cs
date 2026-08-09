@@ -85,6 +85,27 @@ public sealed class GameServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Unequip_PersistsHealthClampedToNewMaximum()
+    {
+        var character = await db.Characters.Include(x => x.Items).SingleAsync(CancellationToken);
+        var item = TestGame.CreateItem(character.Id, "basalt-helm", 0);
+        item.Health = 20;
+        item.IsEquipped = true;
+        db.ItemInstances.Add(item);
+        await db.SaveChangesAsync(CancellationToken);
+        character.CurrentHealth = GameRules.CalculateMaxHealth(character.Stats, character.Level) + item.Health;
+        await db.SaveChangesAsync(CancellationToken);
+        var game = new GameService(db, new MinimumRandom());
+
+        var result = await game.UnequipAsync(userId, item.Id, CancellationToken);
+        db.ChangeTracker.Clear();
+        var persistedHealth = await db.Characters.Select(x => x.CurrentHealth).SingleAsync(CancellationToken);
+
+        Assert.Equal(result.Stats.MaxHealth, result.CurrentHealth);
+        Assert.Equal(result.Stats.MaxHealth, persistedHealth);
+    }
+
+    [Fact]
     public async Task Sell_IsAtomicAndSameRequestCannotRewardTwice()
     {
         var character = await db.Characters.Include(x => x.Items).SingleAsync(CancellationToken);

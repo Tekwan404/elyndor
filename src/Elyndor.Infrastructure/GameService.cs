@@ -227,6 +227,7 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
         foreach (var equipped in character.Items.Where(x => x.IsEquipped && x.ItemTemplate.Slot == item.ItemTemplate.Slot))
             equipped.IsEquipped = false;
         item.IsEquipped = true;
+        character.CurrentHealth = Math.Min(character.CurrentHealth, CalculateStats(character).MaxHealth);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new GameConflictException("Экипировка уже изменена другим запросом."); }
         return MapCharacter(character);
@@ -240,8 +241,8 @@ public sealed class GameService(GameDbContext db, IRandomSource random) : IGameS
             ?? throw new GameRuleException("Этот предмет не принадлежит персонажу.");
         if (!item.IsEquipped) throw new GameConflictException("Предмет уже снят.");
         item.IsEquipped = false;
-        await db.SaveChangesAsync(ct);
         character.CurrentHealth = Math.Min(character.CurrentHealth, CalculateStats(character).MaxHealth);
+        await db.SaveChangesAsync(ct);
         return MapCharacter(character);
     }
 
