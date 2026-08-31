@@ -1,0 +1,96 @@
+/**
+ * Elyndor Design Tokens
+ * Base design system values for consistent UI
+ */
+
+:root {
+  /* ===== COLORS ===== */
+  /* Primary palette */
+  --color-gold: #d8bb68;
+  --color-gold-dark: #786033;
+  --color-green: #86bd8e;
+  --color-red: #c96c5d;
+  --color-orange: #df9452;
+  --color-blue: #6fa8df;
+  --color-purple: #bd78dc;
+  
+  /* Neutrals */
+  --color-ink: #0b0d0a;
+  --color-panel: #171a14;
+  --color-line: #444735;
+  --color-muted: #999b87;
+  --color-text: #ece3cc;
+  
+  /* Backgrounds */
+  --bg-primary: #090b09;
+  --bg-panel: #171a14;
+  
+  /* ===== RARITY COLORS ===== */
+  --rarity-common: #999b87;
+  --rarity-uncommon: #5b9d67;
+  --rarity-rare: #6fa8df;
+  --rarity-epic: #bd78dc;
+  --rarity-legendary: #d8bb68;
+  
+  /* ===== SPACING ===== */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  
+  /* ===== BORDER RADIUS ===== */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+  
+  /* ===== TYPOGRAPHY ===== */
+  --font-heading: 'Cinzel', Georgia, serif;
+  --font-body: 'Crimson Pro', Georgia, serif;
+  
+  --text-xs: 0.62rem;
+  --text-sm: 0.75rem;
+  --text-base: 0.875rem;
+  --text-lg: 1.05rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.65rem;
+  
+  /* ===== BORDERS ===== */
+  --border-default: 1px solid var(--color-line);
+  --border-card: 1px solid #414532;
+  --border-accent: 3px solid;
+  
+  /* ===== SHADOWS ===== */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 5px 18px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.5);
+  --shadow-glow: 0 0 18px rgba(216, 187, 104, 0.2);
+  
+  /* ===== BUTTON HEIGHTS ===== */
+  --btn-height-sm: 32px;
+  --btn-height-md: 40px;
+  --btn-height-lg: 48px;
+  
+  /* ===== Z-INDEX ===== */
+  --z-base: 1;
+  --z-overlay: 5;
+  --z-modal: 10;
+  --z-toast: 20;
+  
+  /* ===== SAFE AREAS (Telegram/Mobile) ===== */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
